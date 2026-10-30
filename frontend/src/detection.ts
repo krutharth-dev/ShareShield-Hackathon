@@ -66,7 +66,6 @@ export function detect(text:string):Candidate[]{
  for(let i=0;i<kaLines.length;i++){
    const line=kaLines[i];const role=line.match(kaRole);
    if(role){
-     const startLine=kaOffset+role[0].length;
      const first=line.slice(role[0].length).trim();
      if(first&&first.length<=100&&/[\u0C80-\u0CFF]/u.test(first)){
        const ix=line.indexOf(first,role[0].length);
