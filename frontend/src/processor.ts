@@ -8,6 +8,7 @@ import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLines} from './handwriting';
 import {qrExportStatus,validateManualRegions} from './verification-policy';
+import {enhanceCanvas} from './preprocessing';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -61,7 +62,25 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
  const o=await ocr(c,worker);
- if(/[\u0C80-\u0CFF]/u.test(text+' '+o.text)){
+ // Enhanced passes preserve canvas coordinates; source pixels are never modified.
+ const ocrPasses=[o];
+ if(c.width*c.height<=6_000_000&&(o.confidence<.85||lang.includes('kan')||/aadha(?:ar|r)?|uidai|ಆಧಾರ/iu.test(o.text))){
+   try{
+     progress('OCR second pass · correcting uneven lighting');
+     const enhanced=enhanceCanvas(c,'contrast');
+     try{ocrPasses.push(await ocr(enhanced,worker));}finally{enhanced.width=enhanced.height=0;}
+     if(ocrPasses.every(p=>p.confidence<.65)){
+       progress('OCR third pass · adaptive thresholding');
+       const binary=enhanceCanvas(c,'adaptive');
+       try{ocrPasses.push(await ocr(binary,worker));}finally{binary.width=binary.height=0;}
+     }
+     a.warnings.push('Page '+n+': '+ocrPasses.length+' OCR passes processed without changing original source pixels.');
+   }catch{
+     s.ocrReviewRequired=true;
+     a.warnings.push('Page '+n+': enhanced OCR failed; manual page review required.');
+   }
+ }
+ if(/[\u0C80-\u0CFF]/u.test(text+' '+ocrPasses.map(p=>p.text).join(' '))){
    s.multilingualReviewRequired=true;
    a.warnings.push('Page '+n+': Kannada text or OCR detected. Name/address/party detection is experimental; review every line and region manually.');
  }
@@ -69,13 +88,16 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.ocrReviewRequired=true;
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
- const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
+ const native=makeFindings(detect(text),tokens,n-1,s.values);
+ const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text),pass.tokens,n-1,s.values));
+ const optical=acrossPasses.filter((finding,index)=>!acrossPasses.slice(0,index).some(prev=>prev.category===finding.category&&s.values.get(prev.id)===s.values.get(finding.id)&&prev.boxes.some(a=>finding.boxes.some(b=>Math.abs(a.x-b.x)<8&&Math.abs(a.y-b.y)<8))));
+ if(ocrPasses.length>1&&ocrPasses.some(pass=>pass.confidence<.6))s.ocrReviewRequired=true;
  // OCR cannot classify handwriting reliably. Propose each high-contrast ink
  // line as a separate region so emails, passwords, IDs and names are not
  // silently skipped when only one label was understood.
  // Even when OCR confidently reads one line, it can miss nearby handwriting.
  const inkRows=findInkLineBoxes(c);
- const reviewRows=o.confidence<.7?inkRows:findUnrecognizedInkLines(inkRows,o.tokens.map(t=>t.box));
+ const reviewRows=o.confidence<.7?inkRows:findUnrecognizedInkLines(inkRows,ocrPasses.flatMap(p=>p.tokens.map(t=>t.box)));
  if(reviewRows.length){
    for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
    a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
@@ -85,7 +107,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
  if(![...native,...optical].some(f=>f.category.startsWith('AADHAAR'))){
-   const labels=[...tokens,...o.tokens].filter(t=>/aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ/i.test(t.text));
+   const labels=[...tokens,...ocrPasses.flatMap(p=>p.tokens)].filter(t=>/aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ/i.test(t.text));
    for(const label of labels.slice(0,3)){
      const y=Math.max(0,label.box.y-label.box.height*.25);
      const height=Math.min(c.height-y,Math.max(38,label.box.height*4));
