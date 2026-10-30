@@ -16,7 +16,7 @@ export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];war
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -40,12 +40,14 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
- const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[],visionIncomplete:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
  if(kind==='txt'||kind==='csv'||kind==='docx'){
  const text=kind==='docx'?await readDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
  if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');
- s.text=text;a.findings=makeFindings(detect(text),[],0,s.values);
+ s.text=text;
+ if(/[\u0C80-\u0CFF]/u.test(text)){s.multilingualReviewRequired=true;a.warnings.push('Kannada script detected: identity and legal-party recognition is heuristic. Full manual review is mandatory before sharing.');}
+ a.findings=makeFindings(detect(text),[],0,s.values);
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
@@ -56,7 +58,16 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(pdf){const r=await render(pdf,n);c=r.c;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const v=r.viewport.transform;const point=(x:number,y:number)=>[v[0]*x+v[2]*y+v[4],v[1]*x+v[3]*y+v[5]];const rect=[...point(tr[4],tr[5]-.25*h),...point(tr[4]+Math.abs(t.width),tr[5]+h)];const x=Math.max(0,Math.min(rect[0],rect[2])),y=Math.max(0,Math.min(rect[1],rect[3]));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');tokens.push({text:t.str,start,end:start+t.str.length,box:{x,y,width:Math.min(c.width-x,Math.abs(rect[2]-rect[0])),height:Math.min(c.height-y,Math.abs(rect[3]-rect[1]))}});}
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
- const o=await ocr(c,worker);const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
+ const o=await ocr(c,worker);
+ if(/[\u0C80-\u0CFF]/u.test(text+' '+o.text)){
+   s.multilingualReviewRequired=true;
+   a.warnings.push('Page '+n+': Kannada text or OCR detected. Name/address/party detection is experimental; review every line and region manually.');
+ }
+ if(o.confidence<.6||(!text.trim()&&!o.text.trim())){
+   s.ocrReviewRequired=true;
+   a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
+ }
+ const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
  // Detect faces on rendered pixels, including photos inside scanned documents.
  // A model-load or detector failure is reported rather than silently claiming safety.
  try{
@@ -87,6 +98,21 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
  const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
+ if(selected.length===0&&manual.length===0){
+   incomplete=true;
+   warnings.push('No redactions were approved or applied. A document with zero detected findings cannot be automatically declared safe.');
+   checks.push({name:'Redaction coverage',status:'incomplete',detail:'No candidate or manually marked region was redacted. Inspect all pages and approve relevant regions.'});
+ }
+ if(s.multilingualReviewRequired){
+   incomplete=true;
+   warnings.push('Kannada legal and identity text requires human review. Automatic OCR and pattern matching do not verify all personal details.');
+   checks.push({name:'Kannada semantic and identity coverage',status:'incomplete',detail:'Experimental Kannada name, party and address detection; complete manual review is required.'});
+ }
+ if(s.ocrReviewRequired){
+   incomplete=true;
+   warnings.push('Low-confidence or empty OCR result on at least one page. Manual pixel review is required.');
+   checks.push({name:'Source OCR completeness',status:'incomplete',detail:'At least one source page had low OCR confidence or no recognized text.'});
+ }
  const residual_findings:ResidualDetail[]=[];
  const recordResidual=(category:string,page:number,source:ResidualDetail['source'])=>{remaining++;if(residual_findings.length<50)residual_findings.push({category,page,source});};
  const testResidual=(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
