@@ -1,6 +1,7 @@
 import {useState,useRef,useEffect} from 'react';
 import {ShieldCheck,ArrowLeft,ArrowRight,UploadCloud,FileText,ScanLine,Download,Check,AlertTriangle,Trash2,Plus,LoaderCircle,MousePointer2,X,LockKeyhole} from 'lucide-react';
 import {analyze,redact,forget,clearAll,syntheticFile,type Analysis,type Output,type Manual} from './processor';
+import {splitPdfLocally} from './pdf-split';
 type Entry={id:string;file:File;analysis?:Analysis;output?:Output;selected:string[];manual:Manual[];status:string;error?:string};
 export default function Workspace(){
  const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState(''),[busy,setBusy]=useState(false),[lang,setLang]=useState('eng+hin+kan'),[page,setPage]=useState(0),[drag,setDrag]=useState(false),[manualMode,setManualMode]=useState(false),[start,setStart]=useState<{x:number;y:number}|null>(null),[end,setEnd]=useState<{x:number;y:number}|null>(null),[notice,setNotice]=useState('');
@@ -29,7 +30,17 @@ export default function Workspace(){
  <div className="workspace-controls"><label>Printed OCR language <select disabled={busy} value={lang} onChange={e=>setLang(e.target.value)}><option value="eng">English</option><option value="hin">Hindi printed OCR — experimental</option><option value="kan">Kannada printed OCR — experimental</option><option value="eng+hin+kan">English + Hindi + Kannada — experimental</option></select></label><div><button className="text-link" disabled={busy||!entries.length} onClick={()=>{clearAll();setEntries([]);setActive('');setPage(0);}}><Trash2 size={15}/> Clear workspace</button><button className="btn" disabled={busy||!entries.some(e=>!e.analysis)} onClick={run}>{busy?<LoaderCircle className="spin" size={17}/>:<ScanLine size={17}/>} Analyze pending files</button></div></div>
  {entries.length>0?<div className="document-layout"><aside className="document-list"><h2>Documents <span>{entries.length}</span></h2>{entries.map(e=><div key={e.id} className={'document-item '+(chosen?.id===e.id?'active':'')}><button disabled={busy} onClick={()=>{setActive(e.id);setPage(0);setStart(null);}}><FileText size={20}/><span><strong>{e.file.name}</strong><small>{e.error?'Needs attention':e.status}</small></span></button><button className="remove" disabled={busy} aria-label={'Remove '+e.file.name} onClick={()=>remove(e.id)}><X size={14}/></button></div>)}</aside><div className="document-work">
  <div className="work-title"><div><div className="eyebrow">01 / REVIEW YOUR DOCUMENT</div><h2>{chosen?.file.name}</h2></div>{chosen?.analysis&&<span className="tag">{chosen.analysis.language} OCR</span>}</div>
- {chosen?.error&&<div role="alert" className="error"><AlertTriangle size={17}/>{chosen.error}</div>}
+ {chosen?.error&&<div role="alert" className="error"><AlertTriangle size={17}/>{chosen.error}{chosen.error.includes('PDFs are limited to 5 pages')&&<button className="btn secondary" disabled={busy} onClick={async()=>{
+ setBusy(true);
+ try{
+  const parts=await splitPdfLocally(chosen.file);
+  if(entries.length-1+parts.length>10)throw Error('The split would exceed 10 documents. Clear other files and retry.');
+  const segments:Entry[]=parts.map(file=>({id:crypto.randomUUID(),file,selected:[],manual:[],status:'Ready to analyze'}));
+  setEntries(current=>[...current.filter(e=>e.id!==chosen.id),...segments]);
+  setActive(segments[0]?.id??'');setPage(0);setNotice('Split into '+segments.length+' local PDF batches. Analyze and review each one separately.');
+ }catch(e){setNotice(e instanceof Error?e.message:'Could not split PDF locally.');}
+ finally{setBusy(false);}
+ }}>Split locally into 5-page batches</button>}</div>}
  {busy&&<div className="processing" role="status"><LoaderCircle className="spin" size={18}/>{chosen?.status}<span>Processing real document bytes</span></div>}
  {!chosen?.analysis?<div className="empty-work"><ScanLine size={42}/><h3>Ready when you are.</h3><p>Run analysis to see document previews and genuine findings.</p></div>:<>
  <div className="review-columns"><section className="preview-panel"><div className="preview-controls"><strong>Document preview</strong>{preview&&<><select aria-label="Preview page" value={page} onChange={e=>setPage(Number(e.target.value))}>{chosen.analysis.pages.map((_,i)=><option key={i} value={i}>Page {i+1}</option>)}</select><button className={manualMode?'selected-control':''} disabled={busy} onClick={()=>setManualMode(!manualMode)} aria-pressed={manualMode}><MousePointer2 size={15}/> Mark region</button></>}</div>
