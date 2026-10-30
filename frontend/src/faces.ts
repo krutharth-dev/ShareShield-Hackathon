@@ -6,7 +6,7 @@
 export type FaceRegion={x:number;y:number;width:number;height:number;confidence:number};
 type Detection={boundingBox?:{originX:number;originY:number;width:number;height:number};categories?:{score?:number}[]};
 type FaceEngine={detect:(image:HTMLCanvasElement)=>{detections:Detection[]}};
-const VERSION='0.10.22';
+const VERSION='0.10.34';
 const BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+VERSION;
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 let engine:Promise<FaceEngine>|undefined;
