@@ -5,6 +5,7 @@ import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
 import {findFaces,findQrCodes} from './faces';
+import {readDocx,createTextOnlyDocx} from './docx';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -31,16 +32,21 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(!['eng','hin','kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
  if(!file.size||file.size>LIMIT)throw Error('Choose a non-empty file up to 8 MB.');
  if(records.size>=10)throw Error('Clear the workspace before adding more than 10 documents.');
- const kind=file.name.split('.').pop()!.toLowerCase();if(!['pdf','png','jpg','jpeg','txt','csv'].includes(kind))throw Error('This format is not supported yet. Use PDF, PNG, JPEG, TXT or CSV.');
+ const kind=file.name.split('.').pop()!.toLowerCase();if(!['pdf','png','jpg','jpeg','txt','csv','docx'].includes(kind))throw Error('This format is not supported yet. Use PDF, DOCX, PNG, JPEG, TXT or CSV.');
  const bytes=new Uint8Array(await file.arrayBuffer());const sig=new TextDecoder().decode(bytes.slice(0,8));
  if(kind==='pdf'&&!sig.startsWith('%PDF-'))throw Error('The file signature does not match PDF.');
  if(kind==='png'&&!(bytes[0]===137&&sig.slice(1,4)==='PNG'))throw Error('The file signature does not match PNG.');
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
+ if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
  const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[],visionIncomplete:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
- if(kind==='txt'||kind==='csv'){
- const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');s.text=text;a.findings=makeFindings(detect(text),[],0,s.values);a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
+ if(kind==='txt'||kind==='csv'||kind==='docx'){
+ const text=kind==='docx'?await readDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+ if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');
+ s.text=text;a.findings=makeFindings(detect(text),[],0,s.values);
+ if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
+ else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
  let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count>5)throw Error('PDFs are limited to 5 pages in this workspace.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
  worker=await ocrWorker(lang,progress);
@@ -87,9 +93,20 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(s.text!==undefined){
  if(manual.length)throw Error('Manual pixel regions apply only to images or PDFs.');
  let text=s.text;const spans=detect(text).filter(f=>values.includes(f.value)).sort((a,b)=>a.start-b.start);const merged:{start:number;end:number}[]=[];for(const f of spans){const prev=merged.at(-1);if(prev&&f.start<=prev.end)prev.end=Math.max(prev.end,f.end);else merged.push({start:f.start,end:f.end});}for(const f of merged.reverse())text=text.slice(0,f.start)+'[REDACTED]'+text.slice(f.end);
- output=new TextEncoder().encode(text);mime='text/plain;charset=utf-8';extension=s.analysis.kind;
- const reopened=new TextDecoder('utf-8',{fatal:true}).decode(output);remaining=detect(reopened).length+values.filter(v=>reopened.includes(v)).length;
- checks.push({name:'Reopen exported UTF-8 bytes',status:'passed',detail:'Selected-value comparison and fresh candidate detection completed.'});
+ if(s.analysis.kind==='docx'){
+  output=createTextOnlyDocx(text);mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';extension='docx';
+  incomplete=true;
+  warnings.push('Word export is intentionally text-only, with original formatting, media and OOXML structures removed. Output is UNVERIFIED until you manually review its full contents.');
+  const reopened=await readDocx(output);
+  remaining=detect(reopened).length+values.filter(v=>reopened.includes(v)).length;
+  checks.push({name:'Reopen rebuilt DOCX and scan extracted text',status:'passed',detail:'The newly generated Word document was reopened and scanned for residual configured patterns and selected values.'});
+  checks.push({name:'Original Word layout and non-text content',status:'incomplete',detail:'Text-only reconstruction discards original media and layout; full visual fidelity and semantic privacy cannot be independently verified.'});
+ }else{
+  output=new TextEncoder().encode(text);mime='text/plain;charset=utf-8';extension=s.analysis.kind;
+  const reopened=new TextDecoder('utf-8',{fatal:true}).decode(output);
+  remaining=detect(reopened).length+values.filter(v=>reopened.includes(v)).length;
+  checks.push({name:'Reopen exported UTF-8 bytes',status:'passed',detail:'Selected-value comparison and fresh candidate detection completed.'});
+ }
  }else{
  const result=await PDFDocument.create();let png:Uint8Array|undefined;
  for(let p=0;p<s.analysis.pages.length;p++){
@@ -134,6 +151,6 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  }
  const hash=await crypto.subtle.digest('SHA-256',output as BufferSource);const sha256=[...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('');
  const url=URL.createObjectURL(new Blob([output as BlobPart],{type:mime}));s.outputs.push(url);
- return {url,filename:s.analysis.filename.replace(/\.[^.]+$/,'')+'-redacted.'+extension,report:{status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,scope:s.text!==undefined?'UTF-8 text and configured candidate categories.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
+ return {url,filename:s.analysis.filename.replace(/\.[^.]+$/,'')+'-redacted.'+extension,report:{status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,scope:s.analysis.kind==='docx'?'Rebuilt text-only DOCX content and selected-value comparison. Original layout/media were discarded; manual final review mandatory.':s.text!==undefined?'UTF-8 text and configured candidate categories.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
 }
 export async function syntheticFile(){const doc=await PDFDocument.create();const font=await doc.embedFont(StandardFonts.Helvetica);const page=doc.addPage([595,420]);const lines=['SHARESHIELD / SYNTHETIC REVIEW SAMPLE','This file contains fictional demonstration data.','Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: Please share the project summary.'];lines.forEach((t,i)=>page.drawText(t,{x:48,y:365-i*43,size:i===0?17:15,font,color:rgb(.1,.15,.2)}));return new File([await doc.save() as BlobPart],'ShareShield-synthetic.pdf',{type:'application/pdf'});}
