@@ -86,12 +86,16 @@ export async function redactFile(fileId:string,findingIds:string[]):Promise<Reda
    ...(typeof value.download_url==="string"?{download_url:value.download_url}:{})};
 }
 
-export function downloadUrl(path:string):string{
- const target = path.startsWith("http") ? new URL(path) : new URL(BASE+path,window.location.origin);
- const trusted = new URL(BASE||window.location.origin,window.location.origin);
- if(target.origin!==trusted.origin ||
-    !/^\/api\/v1\/files\/[A-Za-z0-9_-]{1,128}\/download$/.test(target.pathname.replace(trusted.pathname.replace(/\/$/,""),""))) {
+export function downloadUrl(path:string):string {
+  // Only same-origin, server-authorized download URLs are acceptable.
+  // A backend may return /api/v1/files/<id>/download; reject arbitrary URLs.
+  const trustedOrigin = window.location.origin;
+  const baseUrl = BASE ? new URL(BASE, trustedOrigin) : new URL(trustedOrigin);
+  const route = /^\/api\/v1\/files\/[A-Za-z0-9_-]{1,128}\/download$/;
+  const url = new URL(path, baseUrl.origin);
+  if (url.origin !== baseUrl.origin || url.username || url.password ||
+      url.search || url.hash || !route.test(url.pathname)) {
     throw new Error("Backend returned an untrusted download URL.");
- }
- return target.href;
+  }
+  return url.href;
 }
