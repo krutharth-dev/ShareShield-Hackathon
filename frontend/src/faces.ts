@@ -10,6 +10,13 @@ const VERSION='0.10.34';
 const BASE='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@'+VERSION;
 const MODEL='https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite';
 let engine:Promise<FaceEngine>|undefined;
+async function bounded<T>(work:Promise<T>,milliseconds:number):Promise<T>{
+ let timeout:ReturnType<typeof setTimeout>|undefined;
+ try{
+  return await Promise.race([work,new Promise<T>((_,reject)=>{timeout=setTimeout(()=>reject(Error('On-device detector timed out; manual review required.')),milliseconds);})]);
+ }finally{if(timeout!==undefined)clearTimeout(timeout);}
+}
+
 async function initialize():Promise<FaceEngine>{
  if(!engine)engine=(async()=>{
    // Loading a model is a network request; the document itself is processed only in the browser.
@@ -34,7 +41,7 @@ function overlap(a:FaceRegion,b:FaceRegion){
  return x*y/Math.min(a.width*a.height,b.width*b.height);
 }
 export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
- const face=await initialize();const found:FaceRegion[]=[];
+ const face=await bounded(initialize(),12_000);const found:FaceRegion[]=[];
  function scan(source:HTMLCanvasElement,x:number,y:number,scaleX:number,scaleY:number){
    for(const d of face.detect(source).detections??[]){
      const b=d.boundingBox;if(!b||b.width<=0||b.height<=0)continue;
@@ -67,7 +74,7 @@ export async function findQrCodes(image:HTMLCanvasElement):Promise<FaceRegion[]|
  const ctor=(globalThis as unknown as {BarcodeDetector?:BarcodeReader}).BarcodeDetector;
  if(!ctor)return null;
  try{
-   const codes=await new ctor({formats:['qr_code']}).detect(image);
+   const codes=await bounded(new ctor({formats:['qr_code']}).detect(image),5_000);
    return codes.filter(c=>c.boundingBox&&c.boundingBox.width>0&&c.boundingBox.height>0)
       .map(c=>expand({...c.boundingBox,confidence:1},image.width,image.height));
  }catch{return null;}
