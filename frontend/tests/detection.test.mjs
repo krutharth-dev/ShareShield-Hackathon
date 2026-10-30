@@ -51,3 +51,14 @@ test('Kannada review candidates keep original text offsets and skip placeholders
  for(const h of hits)assert.equal(text.slice(h.start,h.end),h.value);
  assert.ok(!hits.some(h=>h.value.trim()==='[REDACTED]'));
 });
+
+test('Aadhaar groups with Hindi and Kannada digits are reviewable',()=>{
+ const text='ಆಧಾರ್ ಸಂಖ್ಯೆ: ೯೪೦೧ ೮೦೨೪ ೩೦೧೭\nआधार संख्या: ९४०१ ८०२४ ३०१७';
+ const hits=detect(text).filter(x=>x.category.startsWith('AADHAAR'));
+ assert.ok(hits.length>=2);
+ for(const h of hits)assert.equal(text.slice(h.start,h.end),h.value);
+});
+test('Aadhaar label permits review despite uncertain OCR substitutions',()=>{
+ const hits=detect('Your Aadhaar Number: 94OI 8O24 3O17');
+ assert.ok(hits.some(x=>x.category==='AADHAAR_OCR_REVIEW'));
+});
