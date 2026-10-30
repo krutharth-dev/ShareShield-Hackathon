@@ -12,6 +12,17 @@ A local preliminary Tesseract smoke test on **four generated fictional printed i
 
 The extra preprocessing pass **did not improve these particular images**. This may change on uneven illumination or noisy documents; image enhancement must be evaluated rather than assumed superior. These metrics have an extremely small denominator and must never be used as marketing claims or as a quality gate for sensitive-data handling.
 
+## Additional English + Kannada mixed-script comparison
+Two further fictional mixed-script images were rendered (clean and blurred/shadowed/skewed). All engines received identical images, with English-only, Kannada-only and combined Tesseract language selection.
+
+| Language choice | Clean CER | Degraded CER | Clean WER | Degraded WER |
+|---|---:|---:|---:|---:|
+| eng | 27.55% | 27.55% | 45.45% | 45.45% |
+| kan | 60.20% | 57.14% | 63.64% | 63.64% |
+| eng+kan | 2.04% | 2.04% | 9.09% | 9.09% |
+
+Measurements above use original pixels. Contrast enhancement did not improve the combined-language result in this tiny pilot. These results **do not validate general language detection, handwriting recognition or sensitive-field recall**. The test is intentionally artificial: the correct scripts and neat fonts were used.
+
 ## Reproduce and extend
 `python tools/ocr_benchmark.py path/to/consented-manifest.json --output local-results.json`
 
