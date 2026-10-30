@@ -7,7 +7,7 @@ import {detect,masked,verificationStatus,type Candidate,type Risk} from './detec
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLines} from './handwriting';
-import {qrExportStatus} from './verification-policy';
+import {qrExportStatus,validateManualRegions} from './verification-policy';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -114,13 +114,14 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }
  }
  records.set(a.file_id,s);setTimeout(()=>forget(a.file_id),TTL);return a;
- }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
+ }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
 }
 export type Manual={page:number;box:Box};
 export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{}):Promise<Output>{
  const s=records.get(id);if(!s||Date.now()>s.analysis.expires)throw Error('Document session expired. Add the file again.');
  if(new Set(selected).size!==selected.length||selected.some(x=>!s.analysis.findings.some(f=>f.id===x)))throw Error('Invalid finding selection.');
  if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
+ if(s.text===undefined)validateManualRegions(manual,s.analysis.pages);
  const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
  if(selected.length===0&&manual.length===0){
