@@ -32,4 +32,29 @@ try{
  const unsafe=(await page.locator('.report-heading h2').textContent())?.trim()??'';
  assert.notEqual(unsafe,'SCOPED CLEAR','Export with zero approved redactions must not be safe');
  console.log('PASS browser zero-selection cannot clear');
+ // Exercise the existing synthetic printed PDF, source preview and actual
+ // rasterized downloadable PDF. This does not validate handwritten accuracy.
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ await page.getByRole('button',{name:/Load synthetic PDF/}).click();
+ await page.getByLabel('Printed OCR language').selectOption('eng');
+ await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.locator('.finding-card').first().waitFor({timeout:90000});
+ assert.ok(await page.locator('.preview-area img').count()>0,'Original PDF preview must render');
+ await page.getByRole('button',{name:/Redact & verify export/}).click();
+ await page.locator('.report').waitFor({timeout:90000});
+ assert.ok(await page.locator('iframe[title*="Actual exported PDF"]').count()===1,'Actual exported PDF preview required');
+ const statusPdf=(await page.locator('.report-heading h2').textContent())?.trim();
+ assert.ok(['FLAG','UNVERIFIED','SCOPED CLEAR'].includes(statusPdf),'Verification state must be explicit');
+ page.on('dialog',dialog=>dialog.accept());
+ const nextPdf=page.waitForEvent('download');
+ await page.getByRole('link',{name:/Download .*file|Download scoped-checked file/}).click();
+ const pdfDownload=await nextPdf;
+ const pdfBytes=await readFile(await pdfDownload.path());
+ assert.equal(pdfBytes.subarray(0,5).toString('utf8'),'%PDF-');
+ const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+ const rebuilt=await getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true}).promise;
+ const exportedText=(await (await rebuilt.getPage(1)).getTextContent()).items.map(item=>'str' in item?item.str:'').join('');
+ assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
+ await rebuilt.destroy();
+ console.log('PASS browser PDF download is reopened and has no searchable text layer');
 }finally{await page.close();await browser.close();}
