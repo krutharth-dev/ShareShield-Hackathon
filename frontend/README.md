@@ -1,5 +1,18 @@
 # ShareShield frontend
 
+## Deploy as a Cloudflare Workers application
+
+This repository supports **Cloudflare Workers with Static Assets**, not only the earlier Pages Functions flow. The Worker bundles the React Vite UI and invokes the same allowlisted API gateway at `/api/*`. It forwards to a separate, real FastAPI host when `BACKEND_ORIGIN` has been configured as a runtime Worker secret.
+
+**Workers Builds setup:** Project name `shareshield-hackathon`; repository `krutharth-dev/ShareShield-Hackathon`; root directory `frontend`; build command `npm install --no-audit --no-fund && npm run build`; deploy command `npx wrangler deploy`; preview command `npx wrangler preview`. The Wrangler `name` must match the project name exactly. Wrangler config: `frontend/wrangler.jsonc`, entrypoint: `frontend/worker/index.js`.
+
+**Branch warning:** `main` currently does not contain this frontend. The Worker builds configuration defaults to the repository's default branch (`main`). Set production branch to `feature/cloudflare-integration` under Settings → Build → Branch control before expecting this application to deploy, or review and merge the frontend PR after integration is ready. Do not mistake a preview build for the production deployment. Do not click Deploy assuming `main` contains the frontend.
+
+**Backend:** On the Worker after creation, set runtime secret `BACKEND_ORIGIN` to the *verified* new FastAPI service's HTTPS origin. Until then `/api/health` intentionally returns 503; UI may render but PII detection does not work. This is cloud processing, not on-device processing.
+
+**Verification:** CI runs `npm run typecheck`, `npm run build`, `npm test`, and `npm run worker:check` (Wrangler dry run). A green build verifies bundling and gateway tests, not the deployed backend or actual privacy redaction.
+
+
 React 18, TypeScript, Vite, responsive CSS. This branch provides the **API-backed UI foundation**; it does not include a processing backend.
 
 ## Local development
