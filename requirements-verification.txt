@@ -3,3 +3,4 @@ pypdf>=5,<7
 Pillow>=10,<13
 pytesseract>=0.3.10,<1
 pytest>=8,<10
+

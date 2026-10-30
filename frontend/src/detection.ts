@@ -1,0 +1,142 @@
+export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'|'CONTEXT_DEPENDENT';
+export type Candidate = {category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string};
+const D=[[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+const P=[[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+export function validAadhaar(value:string){const s=value.replace(/\D/g,'');let c=0;if(!/^[2-9]\d{11}$/.test(s))return false;[...s].reverse().forEach((v,i)=>{c=D[c][P[i%8][Number(v)]]});return c===0;}
+export function detect(text:string):Candidate[]{
+ const found:Candidate[]=[];
+ const patterns:[string,RegExp,Risk,number,string,number?][]=[
+ ['BLOOD_GROUP',/(?:blood\s*(?:group|type)|ರಕ್ತದ?\s*ಗುಂಪು)\s*[:=\-]?\s*((?:AB|A|B|O)\s*(?:[+−-]|positive|negative))(?![A-Za-z])/gi,'MEDIUM',.96,'Explicit blood-group label, not an academic grade',1],
+ ['RH_FACTOR',/\b(?:rh\s*(?:factor|type))\s*[:=]?\s*(positive|negative|[+−-])/gi,'MEDIUM',.96,'Explicit Rh-factor label',1],
+ ['MEDICAL_RECORD_NUMBER',/\b(?:medical\s*record\s*(?:number|no\.?|id)|MRN|hospital\s*(?:registration|reg)\s*(?:number|no\.?|id))\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit medical-record identifier label',1],
+ ['PATIENT_ID',/\bpatient\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit patient identifier label',1],
+ ['HEALTH_INSURANCE_ID',/\b(?:health\s*insurance|insurance\s*member)\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.93,'Explicit health-insurance identifier label',1],
+ ['MEDICAL_CONDITION',/(?:^|\n)\s*(?:diagnosis|diagnoses|medical\s*condition)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled diagnosis; semantic completeness is not guaranteed',1],
+ ['MEDICATION',/(?:^|\n)\s*(?:medications?|prescription|prescribed\s*medications?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled medication',1],
+ ['ALLERGY',/(?:^|\n)\s*(?:allergy|allergies)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled allergy',1],
+ ['LAB_RESULT',/(?:^|\n)\s*(?:lab(?:oratory)?\s*results?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled laboratory results',1],
+ ['MEDICAL_HISTORY',/(?:^|\n)\s*(?:medical\s*history|emergency\s*medical\s*information|disability)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled medical history or disability information',1],
+ ['ACADEMIC_RESULT',/\b(?:CGPA|GPA|marks|exam\s*result)\s*[:=]?\s*(\d{1,3}(?:\.\d{1,2})?\s*%?)/gi,'LOW',.95,'Labelled academic result',1],
+ ['ACADEMIC_GRADE',/\bgrade\s*[:=]\s*([A-F][+-]?)(?![A-Za-z])/gi,'LOW',.96,'Explicit academic grade; not blood group',1],
+ ['CERTIFICATE_NUMBER',/\bcertificate\s*(?:number|no\.?|id)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'LOW',.9,'Labelled certificate reference',1],
+ ['PASSPORT_NUMBER',/\bpassport\s*(?:number|no\.?)\s*[:#=\-]?\s*([A-Z][0-9]{7})\b/gi,'HIGH',.95,'Labelled Indian passport-shaped identifier',1],
+ ['VOTER_ID',/\b(?:voter\s*id|EPIC)\s*[:#=\-]?\s*([A-Z]{3}[0-9]{7})\b/gi,'HIGH',.95,'Labelled voter identifier',1],
+ ['DRIVING_LICENCE_NUMBER',/\b(?:driving\s*licen[cs]e|DL)\s*(?:number|no\.?)?\s*[:#=]\s*([A-Z0-9 -]{8,25})/gi,'HIGH',.88,'Labelled licence identifier; review jurisdiction format',1],
+ ['EMAIL',/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'MEDIUM',.99,'Email syntax'],
+ ['PAN_CANDIDATE',/\b[A-Z]{5}\d{4}[A-Z]\b/gi,'HIGH',.9,'PAN-shaped candidate; not identity validation'],
+ ['INDIAN_MOBILE',/(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g,'MEDIUM',.91,'Indian mobile number pattern'],
+ ['IFSC',/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi,'HIGH',.97,'IFSC structure'],
+ ['UPI_ID',/\b[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,63}(?![a-z0-9.-])/gi,'HIGH',.85,'Payment handle candidate'],
+ ['BANK_ACCOUNT_CANDIDATE',/(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ)\s*[:#-]?\s*([0-9]{9,18})\b/gi,'HIGH',.88,'Explicit account label',1],
+ ['CREDENTIAL_OR_SECRET',/\b(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)\s*[:=]\s*["']?([A-Za-z0-9_./+=!-]{4,})/gi,'CRITICAL',.97,'Explicit credential label',1],
+ ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ ದಿನಾಂಕ|जन्म तिथि)\s*[:=-]?\s*(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label',1],
+ ['STUDENT_OR_EMPLOYEE_ID',/\b(?:student\s*id|employee\s*id|USN|roll\s*(?:no|number))\s*[:#=-]?\s*([A-Z0-9-]{4,30})\b/gi,'HIGH',.85,'Explicit institutional identifier label',1],
+ ['AADHAAR_VIRTUAL_ID',/\b(?:VID|virtual\s+(?:identification\s+)?id)\s*[:#-]?\s*((?:\d[ -]?){15}\d)(?!\d)/gi,'HIGH',.97,'16-digit Aadhaar virtual identifier; redact separately from Aadhaar',1],
+ ['ENROLMENT_NUMBER',/\b(?:enrolment|enrollment)\s*(?:no|number)\.?\s*[:#-]?\s*(\d{4}\s*\/\s*\d{5}\s*\/\s*\d{5})/gi,'HIGH',.93,'Aadhaar enrolment identifier',1],
+ ['PERSON_NAME_REVIEW',/(?:^|\n)\s*(?:name|father(?:\x27s)?\s*name|mother(?:\x27s)?\s*name|[SDWC]\/O)\s*[:=-]?\s*([^\n]{4,65})/gim,'HIGH',.65,'Labelled person name / guardian name; review full line',1],
+ ['ADDRESSEE_REVIEW',/(?:^|\n)\s*To\s*\n\s*([^\n]{4,65})/gim,'HIGH',.62,'Addressee line; review manually',1],
+ ['ADDRESS_REVIEW',/(?:^|\n)\s*((?:No\.?\s*\d{1,5}\b|(?:\d+(?:st|nd|rd|th)?\s+)?(?:Main|Cross|Street|Road|Lane)\b|Near\b|Address\s*:)[^\n]{3,95})/gim,'HIGH',.67,'Address-like line; inspect neighboring lines',1],
+ ['POSTAL_CODE_REVIEW',/\b([1-9]\d{5})\b/g,'MEDIUM',.55,'Indian PIN-shaped sequence; context review',1],
+ ];
+ for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;
+ if(category==='POSTAL_CODE_REVIEW'&&!/(?:\bpin(?:\s*code)?|\bpostal\s*code|\bpostcode)\s*[:=-]?\s*$/i.test(text.slice(Math.max(0,start-40),start)))continue;
+ if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
+
+ // Address blocks in scanned government letters often start with a standalone
+ // "To" line. Select the following name/address lines together for explicit review.
+ // This is a heuristic: it must never be presented as confirmed identity extraction.
+ const lines=text.split('\n');let cursor=0;
+ for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   if(/^\s*To\s*$/i.test(line)){
+     const begin=cursor+line.length+1;let end=begin,linesAdded=0;
+     for(let j=i+1;j<Math.min(lines.length,i+12);j++){
+       const next=lines[j].trim();
+       if(!next||/^(?:signature|signed|your aadhaar|aadhaar no|vid\b|photo|government of india|भारत सरकार)/i.test(next))break;
+       if(lines[j].length>140)break;
+       end+=lines[j].length+1;linesAdded++;
+     }
+     if(linesAdded>=2&&end>begin&&text.slice(begin,end).replace(/\[REDACTED\]/gi,'').trim())found.push({category:'PERSONAL_DETAILS_BLOCK',value:text.slice(begin,end).trimEnd(),start:begin,end:end-1,risk:'HIGH',detection_confidence:.64,reason:'Name/address block after addressee; verify all highlighted lines'});
+   }
+   cursor+=line.length+1;
+ }
+
+ // Kannada legal and identity documents: suggest review of party identities,
+ // addresses, and age. This is heuristic, not multilingual named-entity recognition.
+ // Offsets must remain in original JS string units for PDF/OCR box mapping.
+ const kaRole=/^\s*(?:ದೂರುದಾರ(?:ರು)?|ಫಿರ್ಯಾದಿ(?:ಯವರು|ದಾರರು)?|ಪಿರ್ಯಾದಿ|ಅರ್ಜಿದಾರ(?:ರು)?|ಅಪೀಲುದಾರ(?:ರು)?|ಆರೋಪ(?:ಿ|ಿಗಳು|ದಾರರು|ದವರು)|ಆಪಾದನಾದಾರರು|ಪ್ರತಿವಾದಿ(?:ಗಳು)?|ವಾದಿ(?:ಗಳು)?|ಪಕ್ಷಕಾರ(?:ರು)?|ಸಾಕ್ಷಿ(?:ಗಳು)?)\s*[:：.\-]?\s*/u;
+ const kaLabel=/(?:ಪೂರ್ಣ\s*)?(?:ಹೆಸರು|ತಂದೆ(?:ಯ)?\s*ಹೆಸರು|ತಾಯಿ(?:ಯ)?\s*ಹೆಸರು|ಪತಿ(?:ಯ)?\s*ಹೆಸರು|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ವಯಸ್ಸು|ಜನ್ಮ\s*ದಿನಾಂಕ|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಆಧಾರ್(?:\s*ಸಂಖ್ಯೆ)?|ಖಾತೆ(?:\s*ಸಂಖ್ಯೆ)?)\s*[:：=\-]\s*([^\r\n]{2,100})/gu;
+ const kaAddress=/^(?:\s*(?:ಮನೆ\s*ನಂ\.?|ಗ್ರಾಮ|ಹೋಬಳಿ|ತಾಲ್ಲೂಕು|ತಾಲೂಕು|ಜಿಲ್ಲೆ|ವಾಸಿ|ನಿವಾಸಿ|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ಅಂಚೆ|ರಸ್ತೆ|ಬೀದಿ|ನಗರ))\s*[:：.\-]?\s*[^\r\n]{3,90}/u;
+ const kaCase=/(?:ಪ್ರಕರಣ|ದಾವೆ|ಅಪೀಲು|ಕ್ರಿಮಿನಲ್|ಮೊಕದ್ದಮೆ|ನ್ಯಾಯಾಲಯ)[^\n]{0,38}?\b(\d{1,6}\s*\/\s*\d{4})\b/gu;
+ const pushKa=(category:string,value:string,start:number,risk:Risk,confidence:number,reason:string)=>{
+   if(!value.trim()||/^\s*(?:\[REDACTED\]\s*)+$/i.test(value))return;
+   found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});
+ };
+ for(const m of text.matchAll(kaLabel)){
+   const val=m[1];pushKa('KANNADA_PERSONAL_DETAIL_REVIEW',val,m.index!+m[0].lastIndexOf(val),'HIGH',.68,'Kannada-labelled personal data; review the complete line');
+ }
+ for(const m of text.matchAll(kaCase)){
+   const val=m[1];pushKa('KANNADA_CASE_REFERENCE_REVIEW',val,m.index!+m[0].lastIndexOf(val),'MEDIUM',.6,'Kannada legal case reference; decide if disclosure is appropriate');
+ }
+ const kaLines=text.split('\n');let kaOffset=0;
+ for(let i=0;i<kaLines.length;i++){
+   const line=kaLines[i];const role=line.match(kaRole);
+   if(role){
+     const first=line.slice(role[0].length).trim();
+     if(first&&first.length<=100&&/[\u0C80-\u0CFF]/u.test(first)){
+       const ix=line.indexOf(first,role[0].length);
+       pushKa('KANNADA_PARTY_IDENTITY_REVIEW',first,kaOffset+ix,'HIGH',.7,'Named party/complainant/accused: verify before sharing');
+     }
+     // The next short lines are usually names, relationships, age and address.
+     // Stop at narrative paragraphs, another role or the versus separator.
+     let cursor=kaOffset+line.length+1,parts=0;
+     for(let j=i+1;j<Math.min(i+8,kaLines.length);j++){
+       const next=kaLines[j],trimmed=next.trim();
+       if(!trimmed||next.length>110||/^(?:v\/s|vs\.?|ವಿರುದ್ಧ|ವಿರುದ್ದ)/iu.test(trimmed)||kaRole.test(next))break;
+       if(parts>=6)break;
+       if(/[\u0C80-\u0CFF]/u.test(next)){
+         pushKa('KANNADA_PARTY_IDENTITY_REVIEW',trimmed,cursor+next.indexOf(trimmed),'HIGH',.62,'Kannada legal party details: name, family, age or address; review manually');
+         parts++;
+       }
+       cursor+=next.length+1;
+     }
+   }
+   if(kaAddress.test(line)&&/[\u0C80-\u0CFF]/u.test(line)){
+     const val=line.trim();
+     pushKa('KANNADA_ADDRESS_REVIEW',val,kaOffset+line.indexOf(val),'HIGH',.63,'Kannada locality or residential-address line');
+   }
+   kaOffset+=line.length+1;
+ }
+ for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context)||/aadha[ar]*|आधार|ಆಧಾರ್|uidai/i.test(text))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+
+ // Review 4-4-4 groups even with OCR separators, Kannada/Devanagari digits,
+ // or an unreliable Aadhaar checksum. This intentionally does not authenticate IDs.
+ const asciiDigit=(ch:string)=>{
+   const cp=ch.codePointAt(0)!;
+   return cp>=0x966&&cp<=0x96f?String(cp-0x966):cp>=0xce6&&cp<=0xcef?String(cp-0xce6):ch;
+ };
+ const aadhaarContext=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ|unique identification)/iu;
+ const numberGroup=/(?<![0-9०-९೦-೯])(?:[0-9०-९೦-೯]{4}[\s._:/\-]{0,6}){2}[0-9०-९೦-೯]{4}(?![0-9०-९೦-೯])/gu;
+ for(const m of text.matchAll(numberGroup)){
+   const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
+   if(digit.length!==12)continue;
+   const valid=validAadhaar(digit);
+   const near=text.slice(Math.max(0,m.index!-110),Math.min(text.length,m.index!+m[0].length+20));
+   if(!valid&&!aadhaarContext.test(near)&&!aadhaarContext.test(text))continue;
+   if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
+   found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.5,reason:'12-digit Aadhaar-shaped sequence. Verify duplicated or OCR-damaged numbers manually.'});
+ }
+ // A failed OCR may substitute O/I/l for 0/1. Only interpret these within
+ // Aadhaar-labelled text; require a complete grouped 4-4-4 candidate.
+ if(aadhaarContext.test(text)){
+   const uncertain=/(?<![0-9A-Za-z])(?:[0-9OIlS०-९೦-೯]{4}[\s._:/\-]{1,6}){2}[0-9OIlS०-९೦-೯]{4}(?![0-9A-Za-z])/giu;
+   for(const m of text.matchAll(uncertain)){
+     if(!/[OIlS]/i.test(m[0]))continue;
+     if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
+     found.push({category:'AADHAAR_OCR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:.4,reason:'Possible Aadhaar digits distorted by OCR. Verify exact pixels manually.'});
+   }
+ }
+ return found.sort((a,b)=>a.start-b.start);
+}
+export const masked=(value:string)=>value.length<=4?'••••':'••••'+value.slice(-3);
+export function verificationStatus(residuals:number,incomplete:boolean){return residuals?'FLAG':incomplete?'UNVERIFIED':'SCOPED_CLEAR';}

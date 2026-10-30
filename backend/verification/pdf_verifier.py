@@ -14,6 +14,7 @@ class VerificationInput:
     redaction_metadata: dict[str, Any] = field(default_factory=dict)
     required_checks: list[str] = field(default_factory=lambda: ["pdf_text_extraction","rendered_ocr","metadata_attachments"])
     timeout_seconds: float = 20.0
+    ocr_language: str = "eng"
 
 PATTERNS = {
  "email": re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
@@ -30,11 +31,13 @@ def _values(items):
   if isinstance(value,str) and value.strip(): out.append({"value":value.strip(),"category":str(cat)})
  return sorted(out,key=lambda x:len(x["value"]),reverse=True)
 def _fresh(text):
- return [{"category":cat,"value":m.group(),"source":"fresh_text_scan"} for cat,pat in PATTERNS.items() for m in pat.finditer(text)]
+ from backend.detection.engine import detect_sensitive_data
+ result = [{"category":f.category.lower(),"value":f.value,"source":"fresh_text_scan"} for f in detect_sensitive_data(text)]
+ return result
 def _report(status,out,checks,warnings,findings,start,req=None):
  return {"schema_version":"1.0","status":status,"output":{"filename":out.name,"format":"pdf","size_bytes":out.stat().st_size if out.is_file() else None},
- "checks":checks,"warnings":list(dict.fromkeys(warnings)),"remaining_findings":findings,
- "redaction_metadata":req.redaction_metadata if req else {},"location_information":req.location_information if req else {},
+ "checks":checks,"warnings":list(dict.fromkeys(warnings)),"remaining_findings":[{k:v for k,v in item.items() if k in {"category","page","source","match_type"}} for item in findings],
+ "redaction_metadata":{"details_withheld":bool(req and req.redaction_metadata)},"location_information":{"details_withheld":bool(req and req.location_information)},
  "verified_at":datetime.now(timezone.utc).isoformat(),"duration_ms":round((time.monotonic()-start)*1000,2),
  "scope_note":"SCOPED_CLEAR covers only completed checks; it is not a universal security guarantee."}
 def verify_pdf(req: VerificationInput) -> dict[str,Any]:
@@ -69,19 +72,20 @@ def verify_pdf(req: VerificationInput) -> dict[str,Any]:
     for p in doc:
      if time.monotonic()>deadline: raise TimeoutError("OCR timed out")
      pix=p.get_pixmap(matrix=fitz.Matrix(2,2),alpha=False)
-     pages.append(pytesseract.image_to_string(Image.frombytes("RGB",[pix.width,pix.height],pix.samples),timeout=max(1,int(deadline-time.monotonic())),config="--psm 3"))
+     pages.append(pytesseract.image_to_string(Image.frombytes("RGB",[pix.width,pix.height],pix.samples),timeout=max(1,int(deadline-time.monotonic())),lang=req.ocr_language,config="--psm 3"))
     ocr="\n".join(pages)
-    checks.append({"name":"rendered_ocr","status":"passed","required":True,"pages_checked":len(doc),"engine":"Tesseract","languages":"installed default"})
+    checks.append({"name":"rendered_ocr","status":"passed","required":True,"pages_checked":len(doc),"engine":"Tesseract","languages":req.ocr_language})
     for x in selected:
      if _norm(x["value"]) in _norm(ocr): findings.append({**x,"source":"rendered_ocr","match_type":"selected_value_visible_in_render"})
     findings.extend(_fresh(ocr))
    except Exception as e:
-    checks.append({"name":"rendered_ocr","status":"failed","required":True,"detail":f"{type(e).__name__}: {e}"})
+    checks.append({"name":"rendered_ocr","status":"failed","required":True,"detail":f"{type(e).__name__}: verification dependency failed"})
     warnings.append("Rendered OCR failed; visual residual exposure is uncertain.")
   else: checks.append({"name":"rendered_ocr","status":"skipped","required":False})
   if "metadata_attachments" in req.required_checks:
    try:
-    meta=doc.metadata or {}; mt=" ".join(str(v) for v in meta.values() if v is not None)
+    meta=doc.metadata or {}; mt=" ".join(str(v) for v in meta.values() if v is not None) + " " + (doc.get_xml_metadata() or "")
+    findings.extend(_fresh(mt))
     for x in selected:
      if _norm(x["value"]) in _norm(mt): findings.append({**x,"source":"pdf_metadata","match_type":"selected_value_in_metadata"})
     from pypdf import PdfReader
@@ -103,8 +107,9 @@ def verify_pdf(req: VerificationInput) -> dict[str,Any]:
  for f in findings:
   k=(f.get("category"),f.get("value"),f.get("source"),f.get("match_type"))
   if k not in seen: seen.add(k); unique.append(f)
- incomplete=any(c.get("required") and c["status"]!="passed" for c in checks) or bool(set(req.required_checks)-supported)
+ incomplete=not req.required_checks or any(c.get("required") and c["status"]!="passed" for c in checks) or bool(set(req.required_checks)-supported)
  status="FLAG" if unique else "UNVERIFIED" if incomplete else "SCOPED_CLEAR"
  if status=="SCOPED_CLEAR": warnings.append("Only the listed checks passed; no universal safety guarantee.")
  if status=="UNVERIFIED": warnings.append("Do not treat this output as verified safe; required checks are incomplete.")
  return _report(status,out,checks,warnings,unique,start,req)
+

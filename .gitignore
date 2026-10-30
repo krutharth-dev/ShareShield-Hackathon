@@ -1,0 +1,19 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.shareshield_data/
+
+
+node_modules/
+dist/
+.wrangler/
+*.tsbuildinfo
+__pycache__/
+.pytest_cache/
+.venv/
+.shareshield_data/
+
+frontend/public/ocr/
