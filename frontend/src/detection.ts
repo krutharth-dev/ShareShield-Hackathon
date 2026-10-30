@@ -159,7 +159,9 @@ export function detect(text:string):Candidate[]{
    const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
    if(digit.length!==12)continue;
    const valid=validAadhaar(digit);
-   const near=text.slice(Math.max(0,m.index!-110),Math.min(text.length,m.index!+m[0].length+20));
+   const hereStart=text.lastIndexOf('\n',m.index!)+1;
+   const hereEnd=text.indexOf('\n',m.index!);
+   const near=text.slice(Math.max(hereStart,m.index!-110),Math.min(hereEnd<0?text.length:hereEnd,m.index!+m[0].length+20));
    if(!valid&&!aadhaarContext.test(near)&&!labelledAadhaarDigits.has(digit))continue;
    if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
    found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.5,reason:'12-digit Aadhaar-shaped sequence. Verify duplicated or OCR-damaged numbers manually.'});
