@@ -8,6 +8,8 @@
 
 **Tech Shodha 2026** · 24-Hour Technical Hackathon · Cybersecurity
 
+**Hackathon workstream begins: 30 October 2026**
+
 **Team Kalavidharu** · Malnad College of Engineering
 
 </div>
@@ -15,10 +17,11 @@
 ---
 
 > [!IMPORTANT]
-> **Project status: Proposed.** This hackathon repository currently contains the README only—no application or backend code. The diagrams below describe the **planned MVP and evaluation**, not a completed or independently validated system. Interface examples and result states are illustrative.
+> **Hackathon build status (30 October 2026): Planning and documentation.** This separate Tech Shodha repository currently contains only the README—no application or backend code. Implementation tasks for this hackathon workstream are planned for 30–31 October. The diagrams below show the proposed MVP and experiment, not completed work or validated results. The broader ShareShield concept and other development work predate this hackathon repository; this timeline applies **only to the Tech Shodha workstream**.
 
 ## Contents
 
+- [Hackathon sprint](#hackathon-sprint)
 - [The problem](#the-problem)
 - [Our solution](#our-solution)
 - [End-to-end workflow](#end-to-end-workflow)
@@ -33,6 +36,17 @@
 - [Limitations and privacy](#limitations-and-privacy)
 - [Team and event](#team-and-event)
 - [References](#references)
+
+## Hackathon sprint
+
+**30 October 2026 — project kickoff for the dedicated Tech Shodha workstream.** We are using this repository to organize the hackathon-specific MVP, workflows, implementation priorities and eventual demonstration. Previous ShareShield project exploration exists separately; this repo does not claim the whole idea was first conceived today.
+
+| When | Hackathon workstream goal | Status in this repository |
+| --- | --- | --- |
+| **Day 1 · 30 Oct** | Define MVP, document workflows, establish test cases and begin implementation | README/documentation in place; implementation not yet committed |
+| **Day 2 · 31 Oct** | Integrate, test, measure and prepare a demo | Planned; not yet evidenced |
+
+**Current repository contents:** `README.md` only. Code, results and demonstrations will be described as completed only after they are actually added or verified.
 
 ## The problem
 
@@ -336,6 +350,6 @@ Background references listed in the team's Tech Shodha presentation (links are p
 
 **ShareShield · Detect. Redact. Verify. Then share.**
 
-*Tech Shodha 2026 · Team Kalavidharu · Documentation-only hackathon repository*
+*Tech Shodha 2026 · Team Kalavidharu · Hackathon workstream started 30 October 2026*
 
 </div>
