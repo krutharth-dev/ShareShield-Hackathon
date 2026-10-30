@@ -1,0 +1,1 @@
+PyMuPDF>=1.24,<2\npypdf>=5,<7\nPillow>=10,<13\npytesseract>=0.3.10,<1\npytest>=8,<10\n
