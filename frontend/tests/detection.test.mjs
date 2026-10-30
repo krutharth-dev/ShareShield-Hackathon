@@ -12,3 +12,12 @@ test('valid Aadhaar checksum requires allowed starting digit',()=>{assert.equal(
 test('email is not duplicated as a UPI handle',()=>{assert.deepEqual(detect('demo.person@example.test').map(x=>x.category),['EMAIL']);});
 test('mixed script context preserves identifier detection',()=>{assert.ok(detect('ಖಾತೆ: 123456789012').some(x=>x.category==='BANK_ACCOUNT_CANDIDATE'));assert.ok(detect('खाता: 123456789012').some(x=>x.category==='BANK_ACCOUNT_CANDIDATE'));});
 test('FLAG precedes incomplete checks; missing checks never clear',()=>{assert.equal(verificationStatus(1,true),'FLAG');assert.equal(verificationStatus(0,true),'UNVERIFIED');assert.equal(verificationStatus(0,false),'SCOPED_CLEAR');});
+
+test('detects Aadhaar virtual ID separately',()=>{assert.ok(detect('VID : 9107 2702 3707 5395').some(x=>x.category==='AADHAAR_VIRTUAL_ID'));});
+test('detects enrolment identifier',()=>{assert.ok(detect('Enrolment No.: 0000/00593/24474').some(x=>x.category==='ENROLMENT_NUMBER'));});
+test('reviews names and addresses in printed OCR lines',()=>{
+ const f=detect('To\nSample Person\nS/O Fictional Guardian\nNo 106 Example House\n3rd Main 3rd Cross\nNear Sample Landmark');
+ assert.ok(f.some(x=>x.category==='ADDRESSEE_REVIEW'));
+ assert.ok(f.some(x=>x.category==='PERSON_NAME_REVIEW'));
+ assert.ok(f.some(x=>x.category==='ADDRESS_REVIEW'));
+});
