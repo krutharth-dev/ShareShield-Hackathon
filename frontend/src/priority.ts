@@ -58,3 +58,46 @@ export function sortByPriority<T extends RankedFinding>(findings:readonly T[]):T
    return ra-rb||a.index-b.index;
   }).map(item=>item.finding);
 }
+
+export type Tier='HIGH'|'MEDIUM'|'LOW';
+export const PURPOSES={public:'General / Public Sharing',academic:'Academic Submission',employment:'Employment Application',identity:'Identity Verification',legal:'Legal Documentation',medical:'Medical / Healthcare Sharing',private:'Internal / Private Sharing'} as const;
+export type SharingPurpose=keyof typeof PURPOSES;
+export const DEFAULT_CATEGORIES=['AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET','BANK_ACCOUNT_CANDIDATE','AADHAAR_VIRTUAL_ID','PASSPORT_NUMBER','UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID','DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','ADDRESS_REVIEW','PERSON_NAME_REVIEW','LEGAL_CASE_REFERENCE','BLOOD_GROUP','MEDICAL_CONDITION','MEDICAL_RECORD_NUMBER','ACADEMIC_RESULT','CERTIFICATE_NUMBER'];
+export function classifyPriority(category:string,purpose:SharingPurpose='public',documentType='general'):{tier:Tier;mandatory:boolean;reason:string;order:number}{
+ const c=category.toUpperCase();let tier:Tier='MEDIUM';let reason='Personal information: disclosure is optional for the selected purpose.';
+ let order=priorityForCategory(c)??(c==='BLOOD_GROUP'?9.1:c.startsWith('MEDICAL_')?9.2:18);
+ if(/^(AADHAAR|PAN_|CREDENTIAL|BANK_ACCOUNT|PASSPORT|CARD_NUMBER|MEDICAL_RECORD_NUMBER|PATIENT_ID|HEALTH_INSURANCE_ID|BIOMETRIC)/.test(c)){
+  tier='HIGH';reason='Sensitive identifier or credential: removal is required for sharing clearance.';
+ }
+ if(/^(ACADEMIC_RESULT|ACADEMIC_GRADE|CERTIFICATE_NUMBER|ADMINISTRATIVE_INFO)$/.test(c)){
+  tier='LOW';reason='Educational result or certificate reference; optional in this sharing context.';
+ }
+ if(/^(BLOOD_GROUP|RH_FACTOR|MEDICAL_CONDITION|MEDICATION|ALLERGY|LAB_RESULT|MEDICAL_HISTORY|DISABILITY)/.test(c)){
+  if(purpose==='public'){tier='HIGH';reason='Public disclosure of personal health information warrants mandatory redaction.';}
+  else if(purpose==='medical'){tier='MEDIUM';reason='May be needed by an authorized healthcare recipient. Confirm the recipient and retain only necessary information.';}
+  else{tier='MEDIUM';reason='Health information: review whether this recipient needs it.';}
+ }
+ if(purpose==='public'&&/^(UPI_ID|VOTER_ID|DRIVING_LICEN)/.test(c)){tier='HIGH';reason='Public sharing exposes a financial or government identifier.';}
+ if(purpose==='employment'&&/^(ACADEMIC_RESULT|CERTIFICATE_NUMBER|STUDENT_)/.test(c)){reason='May support the application; disclose only what the employer requests.';}
+ if(purpose==='legal'&&/CASE_REFERENCE/.test(c))reason='A case reference may be necessary for the authorized legal recipient.';
+ if(purpose==='identity'&&tier==='HIGH')reason+=' Identity-verification selection alone does not authorize releasing the full identifier.';
+ if(c==='CREDENTIAL_OR_SECRET'&&(documentType==='financial'||purpose==='private'))order=0;
+ if(documentType==='medical'&&/^(MEDICAL_RECORD_NUMBER|PATIENT_ID)/.test(c))order=0;
+ return {tier,mandatory:tier==='HIGH',reason,order};
+}
+export function inferDocumentType(findings:readonly RankedFinding[]):string{
+ if(findings.some(f=>/^(BLOOD_GROUP|MEDICAL_|PATIENT_ID|ALLERGY|LAB_RESULT)/.test(f.category)))return 'medical';
+ if(findings.some(f=>f.category.startsWith('AADHAAR')||f.category.startsWith('PAN_')))return 'identity';
+ if(findings.some(f=>/^(BANK_|IFSC|UPI_)/.test(f.category)))return 'financial';
+ if(findings.some(f=>/^(ACADEMIC_|STUDENT_)/.test(f.category)))return 'academic';return 'general';
+}
+export function requiresManualReview(f:{category:string;detection_confidence?:number}){
+ return needsMandatoryReview(f.category)||f.category.endsWith('_REVIEW')||(f.detection_confidence!==undefined&&f.detection_confidence<.6);
+}
+export function rankGroups<T extends RankedFinding>(findings:readonly T[],purpose:SharingPurpose='public'){
+ const documentType=inferDocumentType(findings),categories=[...new Set(findings.map(f=>f.category))];
+ const counters:Record<Tier,number>={HIGH:0,MEDIUM:0,LOW:0};const tiers:Record<Tier,number>={HIGH:0,MEDIUM:1,LOW:2};
+ return categories.map(category=>({category,...classifyPriority(category,purpose,documentType),findings:findings.filter(f=>f.category===category)}))
+ .sort((a,b)=>tiers[a.tier]-tiers[b.tier]||a.order-b.order||a.category.localeCompare(b.category))
+ .map(g=>({...g,rank:++counters[g.tier]}));
+}

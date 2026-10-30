@@ -1,3 +1,5 @@
+import {classifyPriority,inferDocumentType,type SharingPurpose} from './priority';
+import {coverageCheck} from './clearance';
 import {getDocument,GlobalWorkerOptions,type PDFDocumentProxy} from 'pdfjs-dist';
 import type {TextItem} from 'pdfjs-dist/types/src/display/api';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -14,7 +16,7 @@ export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
 export type PageView={url:string;width:number;height:number};
 export type Check={name:string;status:'passed'|'failed'|'incomplete';detail:string};
-export type ResidualDetail={category:string;page:number;source:'PDF text'|'metadata'|'OCR'|'text export'|'DOCX export'|'face scan'|'QR scan'};
+export type ResidualDetail={category:string;page:number;source:'PDF text'|'metadata'|'OCR'|'text export'|'DOCX export'|'face scan'|'QR scan'|'source coverage'};
 export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];warnings:string[];scope:string;remaining_count:number;residual_findings:ResidualDetail[];verified_at:string;sha256:string};
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
@@ -33,7 +35,7 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
 export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();records.delete(id);}}
 export function clearAll(){for(const id of records.keys())forget(id);}
 export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{}):Promise<Analysis>{
- if(!['eng','hin','kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
+ if(!['eng','hin','kan','eng+kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
  if(!file.size||file.size>LIMIT)throw Error('Choose a non-empty file up to 8 MB.');
  if(records.size>=10)throw Error('Clear the workspace before adding more than 10 documents.');
  const kind=file.name.split('.').pop()!.toLowerCase();if(!['pdf','png','jpg','jpeg','txt','csv','docx'].includes(kind))throw Error('This format is not supported yet. Use PDF, DOCX, PNG, JPEG, TXT or CSV.');
@@ -121,7 +123,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    progress('Detecting faces locally · page '+n);
    const faces=await findFaces(c);
    for(const f of faces){a.findings.push({id:crypto.randomUUID(),category:'FACE',risk:'HIGH',detection_confidence:f.confidence,preview:'Face region',reason:'Automatic on-device face detection; inspect for missed faces',page:n-1,boxes:[{x:f.x,y:f.y,width:f.width,height:f.height}]});}
-   if(faces.length)a.warnings.push('Page '+n+': '+faces.length+' face region(s) selected automatically. Verify the full portrait is covered.');
+   if(faces.length)a.warnings.push('Page '+n+': '+faces.length+' face candidate(s) detected; none selected automatically. Verify the full portrait is covered.');
  }catch{
    s.visionIncomplete=true;
    a.warnings.push('Page '+n+': face detector could not load. No automatic face clearance; mark every portrait manually. Model files require internet on first use.');
@@ -129,7 +131,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  const qr=await findQrCodes(c);
  if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
  else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
- a.findings.push(...native,...optical.filter(f=>!native.some(x=>s.values.get(x.id)===s.values.get(f.id))));
+ a.findings.push(...native.filter(f=>!optical.some(x=>x.category===f.category&&s.values.get(x.id)===s.values.get(f.id))),...optical);
  s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
  if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
@@ -139,7 +141,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
 }
 export type Manual={page:number;box:Box};
-export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{}):Promise<Output>{
+export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{},purpose:SharingPurpose='public'):Promise<Output>{
  const s=records.get(id);if(!s||Date.now()>s.analysis.expires)throw Error('Document session expired. Add the file again.');
  if(new Set(selected).size!==selected.length||selected.some(x=>!s.analysis.findings.some(f=>f.id===x)))throw Error('Invalid finding selection.');
  if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
@@ -161,11 +163,15 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    warnings.push('Low-confidence or empty OCR result on at least one page. Manual pixel review is required.');
    checks.push({name:'Source OCR completeness',status:'incomplete',detail:'At least one source page had low OCR confidence or no recognized text.'});
  }
- const residual_findings:ResidualDetail[]=[];
+ const coverage=coverageCheck(s.analysis.findings,selected,manual,purpose,s.text!==undefined);
+ if(coverage.missingHigh.length){remaining+=coverage.missingHigh.length;checks.push({name:'Mandatory High-priority coverage',status:'failed',detail:coverage.missingHigh.length+' High-priority finding(s) remain uncovered.'});}
+ else checks.push({name:'Mandatory High-priority coverage',status:'passed',detail:'All localized detected High-priority findings are covered within the declared scope.'});
+ if(coverage.unresolvedReview.length){incomplete=true;checks.push({name:'Uncertain-source review',status:'incomplete',detail:coverage.unresolvedReview.length+' uncertain source finding(s) remain uncovered; clearance is withheld.'});}
+ const residual_findings:ResidualDetail[]=coverage.missingHigh.map(f=>({category:f.category,page:f.page+1,source:'source coverage'}));
  const recordResidual=(category:string,page:number,source:ResidualDetail['source'])=>{remaining++;if(residual_findings.length<50)residual_findings.push({category,page,source});};
  const testResidual=(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
    const before=remaining;
-   for(const f of detect(text))recordResidual(f.category,page,source);
+   for(const f of detect(text))if(classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
    const val=(s:string)=>normalize?s.replace(/\s/g,'').toLowerCase():s;
    for(const original of values){if(original.length>2&&val(text).includes(val(original)))recordResidual('SELECTED_VALUE_REMAINS',page,source);}
    return remaining-before;
@@ -241,6 +247,6 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  }
  const hash=await crypto.subtle.digest('SHA-256',output as BufferSource);const sha256=[...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('');
  const url=URL.createObjectURL(new Blob([output as BlobPart],{type:mime}));s.outputs.push(url);
- return {url,filename:s.analysis.filename.replace(/\.[^.]+$/,'')+'-redacted.'+extension,report:{status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,residual_findings,scope:s.analysis.kind==='docx'?'Rebuilt text-only DOCX content and selected-value comparison. Original layout/media were discarded; manual final review mandatory.':s.text!==undefined?'UTF-8 text and configured candidate categories.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
+ return {url,filename:s.analysis.filename.replace(/\.[^.]+$/,'')+'-redacted.'+extension,report:{status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,residual_findings,scope:s.analysis.kind==='docx'?'Rebuilt text-only DOCX content and selected-value comparison. Original layout/media were discarded; manual final review mandatory.':s.text!==undefined?'UTF-8 text: mandatory High-priority categories for '+purpose+' sharing and all selected values. Optional Medium/Low content may remain.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
 }
 export async function syntheticFile(){const doc=await PDFDocument.create();const font=await doc.embedFont(StandardFonts.Helvetica);const page=doc.addPage([595,420]);const lines=['SHARESHIELD / SYNTHETIC REVIEW SAMPLE','This file contains fictional demonstration data.','Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: Please share the project summary.'];lines.forEach((t,i)=>page.drawText(t,{x:48,y:365-i*43,size:i===0?17:15,font,color:rgb(.1,.15,.2)}));return new File([await doc.save() as BlobPart],'ShareShield-synthetic.pdf',{type:'application/pdf'});}

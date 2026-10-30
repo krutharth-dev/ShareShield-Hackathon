@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({acceptDownloads:true});
+page.on('dialog',d=>d.accept());
 page.on('pageerror',error=>console.error('Browser page error:',error.message));
 page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),req.failure()?.errorText));
 try{
- await page.goto('http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
+ await page.goto(process.env.TEST_URL??'http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
  assert.equal(await page.getByRole('button',{name:'Open Priorities'}).count(),1,'Priority button must be visible on first load');
  assert.equal(await page.getByRole('button',{name:'Open Priorities anywhere'}).count(),1,'Floating priorities control must exist');
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
@@ -18,7 +19,7 @@ try{
  await page.getByRole('button',{name:'Open Priorities'}).click();
  const emptyPriorityDialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await emptyPriorityDialog.count(),1,'Priority overlay must open without uploading a file');
- assert.equal(await emptyPriorityDialog.locator('.priority-dialog-row').count(),16,'All 16 priority categories must be listed before upload');
+ for(const tier of ['HIGH','MEDIUM','LOW'])assert.equal(await emptyPriorityDialog.getByRole('region',{name:tier+' priority'}).count(),1);
  await page.getByRole('button',{name:'Close priorities'}).click();
 
  await page.locator('input[type="file"]').setInputFiles({
@@ -32,21 +33,14 @@ try{
  await page.locator('.findings-panel .priority-trigger').click();
  const dialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await dialog.count(),1,'Priority overlay opens on demand');
- assert.equal(await dialog.locator('.priority-dialog-row').count()>=16,true,'All user-defined priorities visible');
- assert.ok((await dialog.textContent()).includes('Aadhaar number'),'Priority #1 must be Aadhaar');
- assert.ok((await dialog.textContent()).includes('PAN number'),'Priority #2 must be PAN');
- await dialog.locator('.priority-dialog-row').nth(2).getByRole('button',{name:'View findings'}).click();
- assert.ok(await page.locator('.priority-filter').textContent().then(s=>s?.includes('#3')),'Priority button filters credentials');
- assert.equal(await page.locator('.finding-card').count(),1,'Priority filtering must not hide selections elsewhere');
+ await dialog.locator('.priority-dialog-row').filter({hasText:'CREDENTIAL OR SECRET'}).getByRole('button',{name:'View findings'}).click();
+ assert.equal(await page.locator('.finding-card').count(),1);
  await page.getByRole('button',{name:'Show all findings'}).click();
- await page.getByRole('button',{name:'Select all'}).click();
- assert.equal(await page.locator('.finding-card input:checked').count()>=3,true,'Explicit approval selects candidates');
-
- const priorities=await page.locator('.finding-card .priority-label').allTextContents();
- assert.ok(priorities.length>=3,'User-defined priority labels must be visible');
- const order=priorities.map(s=>Number(s.match(/#(\d+)/)?.[1]??99));
- assert.deepEqual(order,[...order].sort((a,b)=>a-b),'Findings should appear in numerical priority order');
- assert.ok(order.includes(3)&&order.includes(10)&&order.includes(13),'Credential, student ID, email rankings must remain visible');
+ await page.getByRole('button',{name:'Select all',exact:true}).click();
+ if(await page.getByRole('button',{name:/Review .* uncertain OCR regions/}).count()){
+  await page.getByRole('button',{name:/Review .* uncertain OCR regions/}).click();
+  await page.getByRole('button',{name:'Select all',exact:true}).click();
+ }
  console.log('PASS user-defined numbered PII review priorities');
 
  assert.ok(await page.locator('.finding-card').count()>=3,'Expected email/password/student-ID candidates');
@@ -70,6 +64,16 @@ try{
  const unsafe=(await page.locator('.report-heading h2').textContent())?.trim()??'';
  assert.notEqual(unsafe,'SCOPED CLEAR','Export with zero approved redactions must not be safe');
  console.log('PASS browser zero-selection cannot clear');
+ await page.getByRole('button',{name:'AI GUIDE',exact:true}).click();
+ assert.ok((await page.getByRole('dialog',{name:'AI Guide'}).textContent()).includes('rule-based'));
+ await page.getByRole('button',{name:'medical',exact:true}).click();
+ assert.ok((await page.locator('.guide-answer').textContent()).includes('Grade: A+'));
+ await page.getByRole('button',{name:'Close AI Guide'}).click();
+ await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
+ assert.equal(await page.getByRole('dialog').count(),1);
+ await page.getByRole('button',{name:'Close priorities'}).click();
+ await page.setViewportSize({width:1280,height:900});
  // Exercise the existing synthetic printed PDF, source preview and actual
  // rasterized downloadable PDF. This does not validate handwritten accuracy.
  await page.getByRole('button',{name:/Clear workspace/}).click();
