@@ -92,6 +92,34 @@ export function detect(text:string):Candidate[]{
    kaOffset+=line.length+1;
  }
  for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context)||/aadha[ar]*|आधार|ಆಧಾರ್|uidai/i.test(text))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+
+ // Review 4-4-4 groups even with OCR separators, Kannada/Devanagari digits,
+ // or an unreliable Aadhaar checksum. This intentionally does not authenticate IDs.
+ const asciiDigit=(ch:string)=>{
+   const cp=ch.codePointAt(0)!;
+   return cp>=0x966&&cp<=0x96f?String(cp-0x966):cp>=0xce6&&cp<=0xcef?String(cp-0xce6):ch;
+ };
+ const aadhaarContext=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ|unique identification)/iu;
+ const numberGroup=/(?<![0-9०-९೦-೯])(?:[0-9०-९೦-೯]{4}[\s._:/\-]{0,6}){2}[0-9०-९೦-೯]{4}(?![0-9०-९೦-೯])/gu;
+ for(const m of text.matchAll(numberGroup)){
+   const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
+   if(digit.length!==12)continue;
+   const valid=validAadhaar(digit);
+   const near=text.slice(Math.max(0,m.index!-110),Math.min(text.length,m.index!+m[0].length+20));
+   if(!valid&&!aadhaarContext.test(near)&&!aadhaarContext.test(text))continue;
+   if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
+   found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.5,reason:'12-digit Aadhaar-shaped sequence. Verify duplicated or OCR-damaged numbers manually.'});
+ }
+ // A failed OCR may substitute O/I/l for 0/1. Only interpret these within
+ // Aadhaar-labelled text; require a complete grouped 4-4-4 candidate.
+ if(aadhaarContext.test(text)){
+   const uncertain=/(?<![0-9A-Za-z])(?:[0-9OIlS०-९೦-೯]{4}[\s._:/\-]{1,6}){2}[0-9OIlS०-९೦-೯]{4}(?![0-9A-Za-z])/giu;
+   for(const m of text.matchAll(uncertain)){
+     if(!/[OIlS]/i.test(m[0]))continue;
+     if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
+     found.push({category:'AADHAAR_OCR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:.4,reason:'Possible Aadhaar digits distorted by OCR. Verify exact pixels manually.'});
+   }
+ }
  return found.sort((a,b)=>a.start-b.start);
 }
 export const masked=(value:string)=>value.length<=4?'••••':'••••'+value.slice(-3);
