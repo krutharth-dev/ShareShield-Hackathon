@@ -11,3 +11,4 @@ Install Python extras: `pip install -r requirements-ocr.txt`.
 Install Tesseract plus language data at OS level; verify with `tesseract --list-langs`.
 
 The response schema in `backend/pipeline.py` is provisional pending coordination with the FastAPI API owner. Raw values/evidence must never be written to logs.
+

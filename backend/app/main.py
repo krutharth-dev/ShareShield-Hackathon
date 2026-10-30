@@ -1,211 +1,156 @@
-from __future__ import annotations
+"""Unified API. In-memory capabilities authorize private, expiring temporary files.
 
+Run a single worker per container. Restart/sleep invalidates sessions. Do not expose
+this experimental service to real private documents before deployment QA.
+"""
+from __future__ import annotations
+import asyncio
+import hashlib
 import os
-import uuid
+import re
+import secrets
+import shutil
+import tempfile
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from fastapi import FastAPI, File, UploadFile, HTTPException, Header, Form, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel, Field, ConfigDict
+from backend.app.services.integrated import analyze_document, redact_document
+from backend.verification.pdf_verifier import verify_pdf, VerificationInput
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.openapi.utils import get_openapi
-from fastapi.responses import FileResponse
-from pydantic import ValidationError
+ROOT=Path(tempfile.mkdtemp(prefix='shareshield-')); ROOT.chmod(0o700)
+TTL=900; MAX_BYTES=8*1024*1024; records={}; gate=asyncio.Semaphore(1)
 
-from .services.storage import JobStorage
-from .services.processing import analyze_file, redact_file
-from .services.detection import detector
-from .contracts.schemas import Finding, RedactionRequest
-
-MAX_UPLOAD_BYTES = int(os.getenv("SHARESHIELD_MAX_UPLOAD_BYTES", 20 * 1024 * 1024))
-DATA_DIR = Path(os.getenv("SHARESHIELD_DATA_DIR", "./.shareshield_data")).resolve()
-JOB_TTL_SECONDS = int(os.getenv("SHARESHIELD_JOB_TTL_SECONDS", 24 * 60 * 60))
-ALLOWED_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg"}
-
-storage = JobStorage(DATA_DIR, ttl_seconds=JOB_TTL_SECONDS)
-
+def cleanup():
+    for fid,r in list(records.items()):
+        if time.time()>r['expires']:
+            shutil.rmtree(r['dir'],ignore_errors=True);records.pop(fid,None)
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
-    storage.cleanup_expired()
+async def lifespan(app):
+    async def janitor():
+        while True:
+            await asyncio.sleep(30);cleanup()
+    task=asyncio.create_task(janitor())
     yield
+    task.cancel();shutil.rmtree(ROOT,ignore_errors=True);records.clear()
 
+app=FastAPI(title='ShareShield',version='1.0.0',lifespan=lifespan)
 
-app = FastAPI(title="ShareShield API", version="0.2.0", lifespan=lifespan)
-
-@app.get("/")
-def root():
-    return {
-        "project": "ShareShield",
-        "service": "Backend API",
-        "status": "running",
-        "docs": "/docs",
-        "health": "/health"
-    }
-
-def custom_openapi():
-    if app.openapi_schema:
-        return app.openapi_schema
-    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
-    # Pydantic 2 / OpenAPI 3.1 emits contentMediaType; Swagger UI expects binary
-    # for its conventional multipart file picker.
-    body = schema.get("components", {}).get("schemas", {}).get(
-        "Body_analyze_v1_analyze_post", {}
-    )
-    item = body.get("properties", {}).get("files", {}).get("items", {})
-    if item.get("contentMediaType") == "application/octet-stream":
-        item.pop("contentMediaType", None)
-        item["format"] = "binary"
-    app.openapi_schema = schema
-    return schema
-
-
-app.openapi = custom_openapi
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok", "service": "shareshield-backend", "version": app.version}
-
-
-def _validate_findings(raw_findings, file_id: str) -> list[Finding]:
-    findings = [item if isinstance(item, Finding) else Finding.model_validate(item)
-                for item in raw_findings]
-    ids = [item.finding_id for item in findings]
-    if len(ids) != len(set(ids)):
-        raise ValueError("Detection engine returned duplicate finding IDs.")
-    for finding in findings:
-        if finding.location.page is None and finding.location.x0 < 0:
-            raise ValueError("Invalid finding coordinates.")
-    return findings
-
-
-@app.post("/v1/analyze")
-async def analyze(files: Annotated[list[UploadFile], File(...)]) -> dict:
-    if not files:
-        raise HTTPException(400, "At least one file is required.")
-    if len(files) > 10:
-        raise HTTPException(413, "A maximum of 10 files can be processed per request.")
-
-    storage.cleanup_expired()
-    job_id = uuid.uuid4().hex
-    storage.create_job(job_id)
-    results = []
-
+@app.middleware('http')
+async def protect(request:Request,call_next):
+    origin=request.headers.get('origin')
+    allowed=os.environ.get('SHARESHIELD_ORIGIN','http://localhost:5173')
+    if request.method=='POST' and origin and origin!=allowed:
+        return JSONResponse({'detail':'Cross-origin request rejected'},status_code=403)
     try:
-        for upload in files:
-            original_name = Path(upload.filename or "upload").name
-            suffix = Path(original_name).suffix.lower()
-            if suffix not in ALLOWED_EXTENSIONS:
-                raise HTTPException(415, f"Unsupported file type: {suffix or 'unknown'}")
-            file_id = uuid.uuid4().hex
-            source_path = storage.input_path(job_id, file_id, suffix)
-
-            total = 0
-            with source_path.open("wb") as target:
-                while chunk := await upload.read(1024 * 1024):
-                    total += len(chunk)
-                    if total > MAX_UPLOAD_BYTES:
-                        raise HTTPException(413, f"{original_name} exceeds the upload size limit.")
-                    target.write(chunk)
-            await upload.close()
-
-            if total == 0:
-                raise HTTPException(400, f"{original_name} is empty.")
-
-            try:
-                parsed = analyze_file(source_path, file_id)
-                raw_findings = detector.detect(parsed["extracted_content"], file_id) if detector else []
-                findings = _validate_findings(raw_findings, file_id)
-            except (ValueError, ValidationError) as exc:
-                raise HTTPException(422, f"File analysis failed: {exc}") from exc
-            except Exception as exc:
-                raise HTTPException(422, "File analysis or OCR failed.") from exc
-
-            results.append({
-                "file_id": file_id,
-                "filename": original_name,
-                "media_type": parsed["media_type"],
-                "extracted_content": parsed["extracted_content"],
-                "findings": [item.model_dump() for item in findings],
-                "detection_status": "ready" if detector else "not_configured",
-            })
-
-        storage.write_manifest(job_id, results)
-        return {
-            "job_id": job_id,
-            "status": "analysis_complete",
-            "files": results,
-            "notice": (
-                "No automatic detection is configured yet. Connect the detection adapter "
-                "before treating an empty findings list as a clean result."
-                if detector is None else
-                "Review findings carefully and select only the items you approve for redaction."
-            )
-        }
-    except Exception:
-        storage.remove_job(job_id)
-        raise
-    finally:
-        for upload in files:
-            if not upload.file.closed:
-                await upload.close()
-
-
-@app.post("/v1/redact")
-def redact(request: RedactionRequest) -> dict:
-    manifest = storage.read_manifest(request.job_id)
-    if manifest is None:
-        raise HTTPException(404, "Unknown, expired, or unavailable job.")
-    by_id = {item["file_id"]: item for item in manifest}
-    outputs = []
-    seen_files = set()
-
-    for selection in request.selections:
-        if selection.file_id in seen_files:
-            raise HTTPException(422, "A file may appear only once in selections.")
-        seen_files.add(selection.file_id)
-        file_info = by_id.get(selection.file_id)
-        if file_info is None:
-            raise HTTPException(404, f"File {selection.file_id} does not belong to this job.")
-
-        findings = {item["finding_id"]: Finding.model_validate(item)
-                    for item in file_info.get("findings", [])}
-        if not findings:
-            raise HTTPException(
-                409,
-                "No server-generated findings exist for this file. Detection must be configured before finding-based redaction."
-            )
-        if len(selection.finding_ids) != len(set(selection.finding_ids)):
-            raise HTTPException(422, "Duplicate finding IDs are not allowed.")
-        unknown = set(selection.finding_ids) - set(findings)
-        if unknown:
-            raise HTTPException(422, "One or more finding IDs are invalid for this file.")
-
-        source = storage.find_input(request.job_id, selection.file_id)
-        output_suffix = ".png" if source.suffix.lower() in {".jpg", ".jpeg", ".png"} else source.suffix
-        output = storage.output_path(request.job_id, selection.file_id, output_suffix)
-        regions = [findings[finding_id].location for finding_id in selection.finding_ids]
-        try:
-            actual_output = redact_file(source, output, regions)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        outputs.append({
-            "file_id": selection.file_id,
-            "output_name": actual_output.name,
-            "download_url": f"/v1/files/{request.job_id}/{selection.file_id}/output",
-            "selected_finding_ids": selection.finding_ids,
-            "status": "generated"
-        })
-
-    return {"job_id": request.job_id, "status": "redaction_complete", "outputs": outputs}
-
-
-@app.get("/v1/files/{job_id}/{file_id}/output")
-def download_output(job_id: str, file_id: str):
-    try:
-        path = storage.find_output(job_id, file_id)
+        if int(request.headers.get('content-length','0'))>MAX_BYTES+65536:
+            return JSONResponse({'detail':'Upload too large'},status_code=413)
     except ValueError:
-        path = None
-    if path is None:
-        raise HTTPException(404, "Output not found.")
-    return FileResponse(path, filename=f"redacted_{file_id}{path.suffix}")
+        return JSONResponse({'detail':'Invalid content length'},status_code=400)
+    if request.method=='POST':
+        chunks=[];total=0
+        async for chunk in request.stream():
+            total+=len(chunk)
+            if total>MAX_BYTES+65536:
+                return JSONResponse({'detail':'Upload too large'},status_code=413)
+            chunks.append(chunk)
+        request._body=b''.join(chunks)
+    response=await call_next(request)
+    response.headers['Cache-Control']='no-store'
+    response.headers['X-Content-Type-Options']='nosniff'
+    return response
+
+@app.get('/health')
+@app.get('/api/health')
+def health():
+    import pytesseract
+    try: langs=pytesseract.get_languages(config='')
+    except Exception: langs=[]
+    return {'status':'ok' if 'eng' in langs else 'degraded','mode':'python','languages':langs,'formats':['pdf','png','jpeg'],'demo_only':True}
+
+@app.post('/api/v1/analyze')
+async def analyze(files:Annotated[list[UploadFile],File(...)],language:Annotated[str,Form()]='eng'):
+    cleanup()
+    if len(files)!=1: raise HTTPException(400,'Send one file per request; the client manages the batch queue.')
+    if len(records)>=20 or gate.locked():raise HTTPException(429,'Processing capacity reached; retry later.')
+    upload=files[0];suffix=Path(upload.filename or '').suffix.lower()
+    if suffix not in {'.pdf','.png','.jpg','.jpeg'}:raise HTTPException(415,'Unsupported format')
+    fid=secrets.token_hex(16);folder=ROOT/fid;folder.mkdir(mode=0o700)
+    source=folder/('input'+suffix)
+    try:
+        async with gate:
+            size=0
+            with source.open('wb') as f:
+                while chunk:=await upload.read(65536):
+                    size+=len(chunk)
+                    if size>MAX_BYTES:raise HTTPException(413,'File exceeds 8 MB')
+                    f.write(chunk)
+            source.chmod(0o600)
+            if not size:raise HTTPException(400,'Empty file')
+            header=source.read_bytes()[:8]
+            valid=(suffix=='.pdf' and header.startswith(b'%PDF-')) or (suffix=='.png' and header.startswith(b'\x89PNG\r\n\x1a\n')) or (suffix in {'.jpg','.jpeg'} and header.startswith(b'\xff\xd8\xff'))
+            if not valid:raise HTTPException(415,'File signature mismatch')
+            findings,warnings=await asyncio.to_thread(analyze_document,source,language)
+            token=secrets.token_urlsafe(32)
+            records[fid]={'dir':folder,'source':source,'token':hashlib.sha256(token.encode()).digest(),'findings':findings,'expires':time.time()+TTL,'language':language,'output':None}
+            public=[{k:v for k,v in f.items() if k not in {'value'}} for f in findings]
+            return {'files':[{'file_id':fid,'filename':Path(upload.filename).name,'status':'ready','findings':public,'warnings':warnings,'language':language,'expires_in':TTL,'access_token':token}]}
+    except HTTPException:
+        shutil.rmtree(folder,ignore_errors=True);raise
+    except Exception:
+        shutil.rmtree(folder,ignore_errors=True);raise HTTPException(422,'Document processing failed; check format, language availability and document limits.')
+    finally:await upload.close()
+
+def authorized(fid,authorization):
+    cleanup()
+    if not re.fullmatch('[a-f0-9]{32}',fid):raise HTTPException(404,'Unknown or expired file')
+    r=records.get(fid)
+    token=authorization[7:] if authorization and authorization.startswith('Bearer ') else ''
+    if not r or not secrets.compare_digest(r['token'],hashlib.sha256(token.encode()).digest()):raise HTTPException(404,'Unknown or expired file')
+    return r
+
+class Selection(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    finding_ids:list[str]=Field(max_length=500)
+
+@app.post('/api/v1/files/{file_id}/redact')
+async def redact(file_id:str,selection:Selection,authorization:Annotated[str|None,Header()]=None):
+    r=authorized(file_id,authorization)
+    if gate.locked():raise HTTPException(429,'Processing busy; retry later')
+    selected=set(selection.finding_ids);available={f['id']:f for f in r['findings']}
+    if len(selected)!=len(selection.finding_ids) or not selected<=available.keys():raise HTTPException(422,'Invalid finding selection')
+    regions=[box for fid in selected for box in available[fid]['regions']]
+    values=[available[fid]['value'] for fid in selected]
+    output=r['dir']/('redacted-'+secrets.token_hex(8)+r['source'].suffix)
+    async with gate:
+        try:
+            actual=await asyncio.to_thread(redact_document,r['source'],output,regions)
+            if actual.suffix=='.pdf':
+                report=await asyncio.to_thread(verify_pdf,VerificationInput(actual,selected_findings=values,ocr_language=r['language'],timeout_seconds=90))
+            else:
+                fresh,_=await asyncio.to_thread(analyze_document,actual,r['language'])
+                report={'status':'FLAG' if fresh else 'UNVERIFIED','checks':[{'name':'saved_image_ocr','status':'passed'}],'warnings':['Standalone image verification has not completed independent validation.'],'remaining_findings':fresh}
+            # Never send raw residual values or exception traces to the browser.
+            report['remaining_count']=len(report.pop('remaining_findings',[]))
+            for c in report.get('checks',[]):
+                if c.get('status')=='failed':c['detail']='Required verification check failed.'
+            report['sha256']=hashlib.sha256(actual.read_bytes()).hexdigest()
+            r['output']=actual
+            return {'file_id':file_id,'download_url':f'/api/v1/files/{file_id}/download','verification':report}
+        except Exception:
+            output.unlink(missing_ok=True);raise HTTPException(422,'Redaction or verification failed')
+
+@app.get('/api/v1/files/{file_id}/download')
+def download(file_id:str,authorization:Annotated[str|None,Header()]=None):
+    r=authorized(file_id,authorization)
+    if not r['output']:raise HTTPException(404,'No exported output')
+    return FileResponse(r['output'],filename='redacted'+r['output'].suffix)
+
+@app.delete('/api/v1/files/{file_id}')
+def remove(file_id:str,authorization:Annotated[str|None,Header()]=None):
+    r=authorized(file_id,authorization);shutil.rmtree(r['dir'],ignore_errors=True);records.pop(file_id,None)
+    return {'deleted':True}

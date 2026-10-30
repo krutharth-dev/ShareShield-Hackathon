@@ -33,3 +33,4 @@ class FileSelection(BaseModel):
 class RedactionRequest(BaseModel):
     job_id: str = Field(min_length=32, max_length=32)
     selections: list[FileSelection] = Field(min_length=1, max_length=10)
+

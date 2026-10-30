@@ -160,3 +160,4 @@ def redact_file(source: Path, output: Path, regions):
             raise ValueError("Image redaction failed; no output was produced.") from exc
 
     raise ValueError("Unsupported file type.")
+

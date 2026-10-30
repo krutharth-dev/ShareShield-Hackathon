@@ -1,0 +1,103 @@
+import {getDocument,GlobalWorkerOptions,type PDFDocumentProxy} from 'pdfjs-dist';
+import type {TextItem} from 'pdfjs-dist/types/src/display/api';
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
+import {createWorker,type Worker} from 'tesseract.js';
+import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
+GlobalWorkerOptions.workerSrc=pdfWorker;
+export type Box={x:number;y:number;width:number;height:number};
+export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
+export type PageView={url:string;width:number;height:number};
+export type Check={name:string;status:'passed'|'failed'|'incomplete';detail:string};
+export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];warnings:string[];scope:string;remaining_count:number;verified_at:string;sha256:string};
+export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
+export type Output={url:string;filename:string;report:Report};
+type Token={text:string;start:number;end:number;box:Box;confidence?:number};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[]};
+const records=new Map<string,Stored>();
+const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
+const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
+function canvas(w:number,h:number){if(w*h>PIXELS||w<1||h<1)throw Error('Page exceeds the 12-megapixel processing limit.');const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(h);return c;}
+async function blob(c:HTMLCanvasElement){return new Promise<Blob>((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Image export failed.')),'image/png'));}
+async function render(pdf:PDFDocumentProxy,n:number){const page=await pdf.getPage(n);const viewport=page.getViewport({scale:2});const c=canvas(viewport.width,viewport.height);await page.render({canvas:c,canvasContext:c.getContext('2d')!,viewport}).promise;return {page,viewport,c};}
+async function openPdf(bytes:Uint8Array){return getDocument({data:bytes.slice(),stopAtErrors:true,useSystemFonts:true}).promise;}
+async function ocrWorker(lang:string,progress:(s:string)=>void){return createWorker(lang,1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr',workerBlobURL:false,cacheMethod:'none',logger:m=>{if(m.status)progress(`OCR · ${m.status} ${Math.round((m.progress??0)*100)}%`);}});}
+async function ocr(c:HTMLCanvasElement,worker:Worker){const r=await worker.recognize(c,{}, {blocks:true,text:true});const tokens:Token[]=[];let text='';for(const block of r.data.blocks??[])for(const para of block.paragraphs)for(const line of para.lines){for(const w of line.words){const start=text.length;text+=w.text+' ';tokens.push({text:w.text,start,end:start+w.text.length,box:{x:w.bbox.x0,y:w.bbox.y0,width:w.bbox.x1-w.bbox.x0,height:w.bbox.y1-w.bbox.y0},confidence:w.confidence/100});}text+='\n';}return {text:text||r.data.text,tokens,confidence:r.data.confidence/100};}
+function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:Map<string,string>){return candidates.map(f=>{const matches=tokens.filter(t=>t.end>f.start&&t.start<f.end);const id=crypto.randomUUID();values.set(id,f.value);const scores=matches.flatMap(t=>t.confidence===undefined?[]:[t.confidence]);return {id,category:f.category,risk:f.risk,detection_confidence:f.detection_confidence,ocr_confidence:scores.length?Math.min(...scores):undefined,preview:masked(f.value),reason:f.reason,page,boxes:matches.map(t=>t.box)};});}
+export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();records.delete(id);}}
+export function clearAll(){for(const id of records.keys())forget(id);}
+export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{}):Promise<Analysis>{
+ if(!['eng','hin','kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
+ if(!file.size||file.size>LIMIT)throw Error('Choose a non-empty file up to 8 MB.');
+ if(records.size>=10)throw Error('Clear the workspace before adding more than 10 documents.');
+ const kind=file.name.split('.').pop()!.toLowerCase();if(!['pdf','png','jpg','jpeg','txt','csv'].includes(kind))throw Error('This format is not supported yet. Use PDF, PNG, JPEG, TXT or CSV.');
+ const bytes=new Uint8Array(await file.arrayBuffer());const sig=new TextDecoder().decode(bytes.slice(0,8));
+ if(kind==='pdf'&&!sig.startsWith('%PDF-'))throw Error('The file signature does not match PDF.');
+ if(kind==='png'&&!(bytes[0]===137&&sig.slice(1,4)==='PNG'))throw Error('The file signature does not match PNG.');
+ if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
+ const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
+ const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[]};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ try{
+ if(kind==='txt'||kind==='csv'){
+ const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');s.text=text;a.findings=makeFindings(detect(text),[],0,s.values);a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
+ }else{
+ let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count>5)throw Error('PDFs are limited to 5 pages in this workspace.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
+ worker=await ocrWorker(lang,progress);
+ for(let n=1;n<=count;n++){
+ progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];
+ if(pdf){const r=await render(pdf,n);c=r.c;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const rect=r.viewport.convertToViewportRectangle([tr[4],tr[5]-.25*h,tr[4]+Math.abs(t.width),tr[5]+h]);const x=Math.max(0,Math.min(rect[0],rect[2])),y=Math.max(0,Math.min(rect[1],rect[3]));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');tokens.push({text:t.str,start,end:start+t.str.length,box:{x,y,width:Math.min(c.width-x,Math.abs(rect[2]-rect[0])),height:Math.min(c.height-y,Math.abs(rect[3]-rect[1]))}});}
+ }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
+ // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
+ const o=await ocr(c,worker);const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
+ a.findings.push(...native,...optical.filter(f=>!native.some(x=>s.values.get(x.id)===s.values.get(f.id))));
+ s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
+ if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
+ a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
+ }
+ }
+ records.set(a.file_id,s);setTimeout(()=>forget(a.file_id),TTL);return a;
+ }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
+}
+export type Manual={page:number;box:Box};
+export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{}):Promise<Output>{
+ const s=records.get(id);if(!s||Date.now()>s.analysis.expires)throw Error('Document session expired. Add the file again.');
+ if(new Set(selected).size!==selected.length||selected.some(x=>!s.analysis.findings.some(f=>f.id===x)))throw Error('Invalid finding selection.');
+ if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
+ const values=selected.map(x=>s.values.get(x)!);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
+ const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
+ if(s.text!==undefined){
+ let text=s.text;const spans=detect(text).filter(f=>values.includes(f.value)).sort((a,b)=>a.start-b.start);const merged:{start:number;end:number}[]=[];for(const f of spans){const prev=merged.at(-1);if(prev&&f.start<=prev.end)prev.end=Math.max(prev.end,f.end);else merged.push({start:f.start,end:f.end});}for(const f of merged.reverse())text=text.slice(0,f.start)+'[REDACTED]'+text.slice(f.end);
+ output=new TextEncoder().encode(text);mime='text/plain;charset=utf-8';extension=s.analysis.kind;
+ const reopened=new TextDecoder('utf-8',{fatal:true}).decode(output);remaining=detect(reopened).length+values.filter(v=>reopened.includes(v)).length;
+ checks.push({name:'Reopen exported UTF-8 bytes',status:'passed',detail:'Selected-value comparison and fresh candidate detection completed.'});
+ }else{
+ const result=await PDFDocument.create();let png:Uint8Array|undefined;
+ for(let p=0;p<s.analysis.pages.length;p++){
+ progress(`Removing approved regions · page ${p+1}`);const page=s.analysis.pages[p];const bitmap=await createImageBitmap(await (await fetch(page.url)).blob());const c=canvas(page.width,page.height);const ctx=c.getContext('2d')!;ctx.drawImage(bitmap,0,0);bitmap.close();
+ const boxes=[...s.analysis.findings.filter(f=>selected.includes(f.id)&&f.page===p).flatMap(f=>f.boxes),...manual.filter(m=>m.page===p).map(m=>m.box)];
+ for(const b of boxes){if(!Object.values(b).every(Number.isFinite)||b.width<=0||b.height<=0||b.x<0||b.y<0||b.x+b.width>c.width+1||b.y+b.height>c.height+1)throw Error('Invalid redaction coordinates.');ctx.fillStyle='#000';ctx.fillRect(Math.floor(b.x)-2,Math.floor(b.y)-2,Math.ceil(b.width)+4,Math.ceil(b.height)+4);}
+ png=new Uint8Array(await (await blob(c)).arrayBuffer());const img=await result.embedPng(png);const outPage=result.addPage([c.width/2,c.height/2]);outPage.drawImage(img,{x:0,y:0,width:c.width/2,height:c.height/2});c.width=c.height=0;await nextFrame();
+ }
+ if(s.analysis.kind==='pdf'){output=await result.save({useObjectStreams:false});mime='application/pdf';extension='pdf';}else{output=png!;mime='image/png';extension='png';}
+ checks.push({name:'Permanent pixel removal',status:'passed',detail:'Approved pixels replaced. A new file was encoded without copying original PDF objects, attachments, text layers or image metadata.'});
+ warnings.push('Image-based export: original searchable text, forms, annotations, links, attachments and signatures are not preserved.');
+ let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ try{
+ progress('Reopening exported bytes');if(extension==='pdf'){pdf=await openPdf(output);for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const tc=await page.getTextContent();const text=tc.items.map(i=>'str'in i?i.str:'').join(' ');remaining+=detect(text).length+values.filter(v=>text.includes(v)).length;}
+ const meta=await pdf.getMetadata();const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');remaining+=detect(mt).length+values.filter(v=>mt.includes(v)).length;if(await pdf.getAttachments())incomplete=true;
+ checks.push({name:'Saved PDF text, metadata and attachments',status:incomplete?'incomplete':'passed',detail:'Reopened exported PDF with PDF.js; extracted text and inspected metadata/attachments.'});}
+ worker=await ocrWorker(s.analysis.language,progress);
+ const count=pdf?.numPages??1;
+ for(let n=1;n<=count;n++){
+ let c:HTMLCanvasElement;if(pdf)c=(await render(pdf,n)).c;else{const image=await createImageBitmap(new Blob([output]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
+ const o=await ocr(c,worker);remaining+=detect(o.text).length+values.filter(v=>o.text.replace(/\s/g,'').toLowerCase().includes(v.replace(/\s/g,'').toLowerCase())).length;
+ if(o.text.trim()&&o.confidence<.6)incomplete=true;c.width=c.height=0;
+ }
+ checks.push({name:'Fresh OCR of exported pixels',status:incomplete?'incomplete':'passed',detail:`Tesseract ${s.analysis.language}; selected-value comparison and fresh detection on ${count} page(s).`});
+ }catch{incomplete=true;checks.push({name:'Reopen and OCR verification',status:'failed',detail:'A required verification dependency or processing step failed.'});}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
+ }
+ const hash=await crypto.subtle.digest('SHA-256',output as BufferSource);const sha256=[...new Uint8Array(hash)].map(v=>v.toString(16).padStart(2,'0')).join('');
+ const url=URL.createObjectURL(new Blob([output as BlobPart],{type:mime}));s.outputs.push(url);
+ return {url,filename:s.analysis.filename.replace(/\.[^.]+$/,'')+'-redacted.'+extension,report:{status:verificationStatus(remaining,incomplete),checks,warnings,remaining_count:remaining,scope:s.text!==undefined?'UTF-8 text and configured candidate categories.':'Exported text, rendered printed OCR, metadata and attachment presence. Handwriting, QR decoding and semantic identity inference are outside scope.',verified_at:new Date().toISOString(),sha256}};
+}
+export async function syntheticFile(){const doc=await PDFDocument.create();const font=await doc.embedFont(StandardFonts.Helvetica);const page=doc.addPage([595,420]);const lines=['SHARESHIELD / SYNTHETIC REVIEW SAMPLE','This file contains fictional demonstration data.','Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: Please share the project summary.'];lines.forEach((t,i)=>page.drawText(t,{x:48,y:365-i*43,size:i===0?17:15,font,color:rgb(.1,.15,.2)}));return new File([await doc.save() as BlobPart],'ShareShield-synthetic.pdf',{type:'application/pdf'});}

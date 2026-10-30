@@ -53,3 +53,4 @@ Framework preset: Vite; root directory `frontend`; build command `npm install &&
 **Do not connect the existing Render `shareshield-demo` automatically.** That service comes from `krutharth-dev/ShareShield` (the older project), not the hackathon repository, and has not been validated against these API contracts.
 
 See [INTEGRATION_CONTRACT.md](./INTEGRATION_CONTRACT.md) for the required teammate adapter and verification status semantics.
+

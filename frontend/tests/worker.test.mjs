@@ -25,8 +25,11 @@ test("Worker fails closed when build output is missing", async () => {
   const response = await worker.fetch(new Request(origin + "/"), {}, {});
   assert.equal(response.status, 503);
 });
-test("Worker returns backend-unavailable for unconfigured processing", async () => {
+test("Worker declares local mode without claiming server processing", async () => {
   const response = await worker.fetch(new Request(origin + "/api/health"), {}, {});
-  assert.equal(response.status, 503);
-  assert.match(await response.text(), /not been configured/);
+  assert.equal(response.status, 200);
+  const data=await response.json();
+  assert.equal(data.mode,"browser-local");
+  assert.equal(data.server_processing,false);
 });
+

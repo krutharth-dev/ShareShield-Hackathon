@@ -44,7 +44,7 @@ def _language(value: str) -> str:
 def _run(image, lang: str, page: int, threshold: float) -> OCRResult:
     pytesseract, _ = _deps()
     data = pytesseract.image_to_data(image, lang=lang,
-        output_type=pytesseract.Output.DICT, config="--oem 1 --psm 3")
+        output_type=pytesseract.Output.DICT, config="--oem 1 --psm 3", timeout=20)
     words, warnings = [], []
     for i, raw in enumerate(data["text"]):
         token = str(raw).strip()
@@ -82,3 +82,4 @@ def extract_pdf(path: str | Path, language: str = "eng", dpi: int = 250,
     lang = _language(language)
     return [_run(im, lang, n, min_confidence)
             for n, im in enumerate(convert_from_path(str(path), dpi=dpi), 1)]
+

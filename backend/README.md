@@ -59,3 +59,4 @@ Return findings with stable IDs and source locations. PDF location is `{page,x0,
 - Add rate limiting, malware scanning, CPU/memory/time limits, storage quotas, encrypted storage, and operational monitoring before public deployment.
 - PDF attachments, embedded files, forms, annotations, layers, metadata, and all hidden structures are not comprehensively sanitized or certified safe.
 - Verification is not yet integrated. A successful redaction response is not a proof of complete sanitization.
+

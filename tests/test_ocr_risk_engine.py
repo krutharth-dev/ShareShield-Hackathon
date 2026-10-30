@@ -24,3 +24,4 @@ def test_language_script_detection_for_supported_finding():
     # The email remains detectable in a mixed-script sentence.
     found = detect_sensitive_data("ವಿಳಾಸ: demo@example.com नाम")
     assert found[0].category == "EMAIL"
+

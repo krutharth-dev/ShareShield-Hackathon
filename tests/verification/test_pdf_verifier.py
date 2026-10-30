@@ -33,3 +33,4 @@ def test_batch_files_get_independent_reports(tmp_path):
  a=verify_pdf(VerificationInput(pdf(tmp_path/"clean.pdf","ordinary text"),selected_findings=[SECRET]))
  b=verify_pdf(VerificationInput(pdf(tmp_path/"leak.pdf"),selected_findings=[SECRET]))
  assert a["status"] in {"SCOPED_CLEAR","UNVERIFIED"} and b["status"]=="FLAG"
+

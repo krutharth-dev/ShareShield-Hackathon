@@ -63,3 +63,4 @@ If a check fails or cannot be performed, use `UNVERIFIED`; if exposure is found 
 
 ## Current limitations
 Frontend lacks document rendering, manual region boxes, proof of real authenticated session ownership, background job progress, and end-to-end integration. These cannot be marked complete merely because CI passes.
+

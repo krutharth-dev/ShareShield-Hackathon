@@ -18,3 +18,4 @@ def analyze_text(text: str, file_id: str, language: str = "auto",
                 (ocr_confidence is not None and ocr_confidence < .60)),
         })
     return {"file_id": file_id, "findings": results}
+

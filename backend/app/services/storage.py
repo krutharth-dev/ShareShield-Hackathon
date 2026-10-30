@@ -73,3 +73,4 @@ class JobStorage:
             except FileNotFoundError:
                 continue
         return removed
+

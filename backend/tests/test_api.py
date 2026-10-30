@@ -1,87 +1,72 @@
+import time
+import fitz
+import pytest
 from fastapi.testclient import TestClient
-from app.main import app
+from backend.app import main
 
-client = TestClient(app)
+@pytest.fixture
+def client():
+    return TestClient(main.app)
 
+def payload(text='Email: demo.person@example.test',metadata=None):
+    doc=fitz.open();page=doc.new_page(width=595,height=420);page.insert_text((50,80),text,fontsize=18)
+    if metadata:doc.set_metadata(metadata)
+    data=doc.tobytes();doc.close();return data
 
-def test_health():
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
+def upload(client,data=None):
+    r=client.post('/api/v1/analyze',files={'files':('sample.pdf',data or payload(),'application/pdf')})
+    assert r.status_code==200,r.text
+    return r.json()['files'][0]
 
+def test_health(client):
+    assert client.get('/health').json()['status']=='ok'
 
-def test_reject_unsupported_file():
-    response = client.post(
-        "/v1/analyze",
-        files=[("files", ("notes.exe", b"not executable", "application/octet-stream"))]
-    )
-    assert response.status_code == 415
+def test_real_detection_redaction_download(client):
+    f=upload(client)
+    assert any(x['category']=='EMAIL' for x in f['findings'])
+    assert 'demo.person@example.test' not in str(f)
+    url='/api/v1/files/'+f['file_id'];headers={'Authorization':'Bearer '+f['access_token']}
+    assert client.get(url+'/download').status_code==404
+    assert client.post(url+'/redact',json={'finding_ids':[x['id'] for x in f['findings']]}).status_code==404
+    r=client.post(url+'/redact',headers=headers,json={'finding_ids':[x['id'] for x in f['findings']]})
+    assert r.status_code==200,r.text
+    assert r.json()['verification']['status']=='SCOPED_CLEAR',r.json()
+    out=client.get(url+'/download',headers=headers)
+    assert out.status_code==200
+    with fitz.open(stream=out.content,filetype='pdf') as doc:
+        assert 'demo.person@example.test' not in ''.join(p.get_text() for p in doc)
+    import hashlib
+    assert hashlib.sha256(out.content).hexdigest()==r.json()['verification']['sha256']
+    assert client.delete(url,headers=headers).status_code==200
+    assert client.get(url+'/download',headers=headers).status_code==404
 
+def test_leftover_is_flagged(client):
+    f=upload(client);url='/api/v1/files/'+f['file_id'];headers={'Authorization':'Bearer '+f['access_token']}
+    r=client.post(url+'/redact',headers=headers,json={'finding_ids':[]})
+    assert r.json()['verification']['status']=='FLAG'
 
-def test_upload_pdf_extract_and_redact_by_finding_id(tmp_path, monkeypatch):
-    import fitz
-    from app import main
-    from app.contracts.schemas import Finding, Region
+def test_wrong_capability_and_forged_finding(client):
+    a=upload(client);b=upload(client);url='/api/v1/files/'+a['file_id']
+    assert client.post(url+'/redact',headers={'Authorization':'Bearer '+b['access_token']},json={'finding_ids':[]}).status_code==404
+    assert client.post(url+'/redact',headers={'Authorization':'Bearer '+a['access_token']},json={'finding_ids':['forged']}).status_code==422
 
-    monkeypatch.setattr(main, "storage", main.JobStorage(tmp_path))
-    class FakeDetector:
-        def detect(self, extracted_content, file_id):
-            return [Finding(
-                finding_id="finding-email-001",
-                category="EMAIL",
-                confidence=0.99,
-                text="test@example.test",
-                location=Region(page=0, x0=45, y0=60, x1=220, y1=90),
-            )]
-    monkeypatch.setattr(main, "detector", FakeDetector())
+def test_expired_capability(client):
+    a=upload(client);main.records[a['file_id']]['expires']=time.time()-1
+    assert client.get('/api/v1/files/'+a['file_id']+'/download',headers={'Authorization':'Bearer '+a['access_token']}).status_code==404
 
-    pdf = fitz.open()
-    page = pdf.new_page()
-    page.insert_text((50, 80), "Synthetic test@example.test")
-    payload = pdf.tobytes()
-    pdf.close()
+@pytest.mark.parametrize('name,data,status',[('notes.exe',b'test',415),('fake.pdf',b'not pdf',415),('blank.pdf',b'',400),('corrupt.pdf',b'%PDF-broken',422),('big.pdf',b'x'*(8*1024*1024+1),413)])
+def test_invalid_uploads(client,name,data,status):
+    assert client.post('/api/v1/analyze',files={'files':(name,data)}).status_code==status
 
-    uploaded = client.post(
-        "/v1/analyze",
-        files=[("files", ("sample.pdf", payload, "application/pdf"))]
-    )
-    assert uploaded.status_code == 200, uploaded.text
-    data = uploaded.json()
-    file_id = data["files"][0]["file_id"]
-    assert data["files"][0]["findings"][0]["finding_id"] == "finding-email-001"
+def test_cross_origin(client):
+    assert client.post('/api/v1/analyze',headers={'Origin':'https://evil.example'},files={'files':('sample.pdf',payload())}).status_code==403
 
-    rejected = client.post("/v1/redact", json={
-        "job_id": data["job_id"],
-        "selections": [{"file_id": file_id, "finding_ids": ["forged-id"]}]
-    })
-    assert rejected.status_code == 422
+def test_path_and_legacy_routes_disabled(client):
+    assert client.get('/api/v1/files/not-a-file/download').status_code==404
+    assert client.get('/v1/files/123/456/output').status_code==404
 
-    redacted = client.post("/v1/redact", json={
-        "job_id": data["job_id"],
-        "selections": [{"file_id": file_id, "finding_ids": ["finding-email-001"]}]
-    })
-    assert redacted.status_code == 200, redacted.text
-    download = client.get(f"/v1/files/{data['job_id']}/{file_id}/output")
-    assert download.status_code == 200
-    result = fitz.open(stream=download.content, filetype="pdf")
-    assert "test@example.test" not in "".join(page.get_text() for page in result)
-    result.close()
-
-
-def test_redaction_rejected_when_detector_not_configured(tmp_path, monkeypatch):
-    import fitz
-    from app import main
-
-    monkeypatch.setattr(main, "storage", main.JobStorage(tmp_path))
-    monkeypatch.setattr(main, "detector", None)
-    pdf = fitz.open()
-    pdf.new_page()
-    payload = pdf.tobytes()
-    pdf.close()
-    uploaded = client.post("/v1/analyze", files=[("files", ("sample.pdf", payload, "application/pdf"))])
-    data = uploaded.json()
-    response = client.post("/v1/redact", json={
-        "job_id": data["job_id"],
-        "selections": [{"file_id": data["files"][0]["file_id"], "finding_ids": ["anything"]}]
-    })
-    assert response.status_code == 409
+def test_metadata_removed(client):
+    f=upload(client,payload('Public project summary',{'author':'demo.person@example.test'}));headers={'Authorization':'Bearer '+f['access_token']};url='/api/v1/files/'+f['file_id']
+    r=client.post(url+'/redact',headers=headers,json={'finding_ids':[]});assert r.json()['verification']['status']=='SCOPED_CLEAR'
+    out=client.get(url+'/download',headers=headers)
+    with fitz.open(stream=out.content,filetype='pdf') as d:assert 'demo.person@example.test' not in str(d.metadata)

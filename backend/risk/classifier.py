@@ -9,3 +9,4 @@ RISK_BY_CATEGORY = {
 }
 def classify_risk(category: str) -> str:
     return RISK_BY_CATEGORY.get(category, "CONTEXT_DEPENDENT")
+

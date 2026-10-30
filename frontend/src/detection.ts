@@ -1,0 +1,24 @@
+export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'CONTEXT_DEPENDENT';
+export type Candidate = {category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string};
+const D=[[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+const P=[[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+export function validAadhaar(value:string){const s=value.replace(/\D/g,'');let c=0;if(!/^[2-9]\d{11}$/.test(s))return false;[...s].reverse().forEach((v,i)=>{c=D[c][P[i%8][Number(v)]]});return c===0;}
+export function detect(text:string):Candidate[]{
+ const found:Candidate[]=[];
+ const patterns:[string,RegExp,Risk,number,string,number?][]=[
+ ['EMAIL',/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'MEDIUM',.99,'Email syntax'],
+ ['PAN_CANDIDATE',/\b[A-Z]{5}\d{4}[A-Z]\b/gi,'HIGH',.9,'PAN-shaped candidate; not identity validation'],
+ ['INDIAN_MOBILE',/(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g,'MEDIUM',.91,'Indian mobile number pattern'],
+ ['IFSC',/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi,'HIGH',.97,'IFSC structure'],
+ ['UPI_ID',/\b[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,63}(?![a-z0-9.-])/gi,'HIGH',.85,'Payment handle candidate'],
+ ['BANK_ACCOUNT_CANDIDATE',/(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ)\s*[:#-]?\s*([0-9]{9,18})\b/gi,'HIGH',.88,'Explicit account label',1],
+ ['CREDENTIAL_OR_SECRET',/\b(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)\s*[:=]\s*["']?([A-Za-z0-9_./+=!-]{4,})/gi,'CRITICAL',.97,'Explicit credential label',1],
+ ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ ದಿನಾಂಕ|जन्म तिथि)\s*[:=-]?\s*(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label',1],
+ ['STUDENT_OR_EMPLOYEE_ID',/\b(?:student\s*id|employee\s*id|USN|roll\s*(?:no|number))\s*[:#=-]?\s*([A-Z0-9-]{4,30})\b/gi,'HIGH',.85,'Explicit institutional identifier label',1],
+ ];
+ for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
+ for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+ return found.sort((a,b)=>a.start-b.start);
+}
+export const masked=(value:string)=>value.length<=4?'••••':'••••'+value.slice(-3);
+export function verificationStatus(residuals:number,incomplete:boolean){return residuals?'FLAG':incomplete?'UNVERIFIED':'SCOPED_CLEAR';}

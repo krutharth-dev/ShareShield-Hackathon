@@ -16,3 +16,4 @@ class OutputVerifier(Protocol):
 
 # Nikhil's verifier should implement OutputVerifier. It is not yet wired into
 # the API response; do not claim output verification until integration is done.
+

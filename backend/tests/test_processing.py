@@ -63,3 +63,4 @@ def test_image_redaction_overwrites_pixels(tmp_path):
         assert result.getpixel((20, 20)) == (0, 0, 0)
         assert result.getpixel((70, 70)) == (255, 255, 255)
     assert src.exists()
+

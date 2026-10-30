@@ -352,3 +352,4 @@ Organized by the **ECE Department, Vidyavardhaka College of Engineering (VVCE), 
 *Team Kalavidharu · Tech Shodha 2026 · Hackathon documentation workstream*
 
 </div>
+

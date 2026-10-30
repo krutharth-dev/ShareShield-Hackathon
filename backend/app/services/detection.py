@@ -16,3 +16,4 @@ class UnconfiguredDetector:
 
 # Manoj's module can replace this object with an adapter implementing detect().
 detector: DetectionEngine | None = None
+

@@ -155,7 +155,7 @@ def detect_sensitive_data(
     for m in AADHAAR.finditer(text):
         digits = re.sub(r"\D", "", m.group())
 
-        if len(digits) == 12 and _verhoeff(digits):
+        if len(digits) == 12 and digits[0] in "23456789" and _verhoeff(digits):
             found.append(
                 Finding(
                     "AADHAAR_CANDIDATE",
@@ -213,3 +213,4 @@ def detect_sensitive_data(
         unique.values(),
         key=lambda f: (f.start, f.end)
     )
+

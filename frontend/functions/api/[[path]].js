@@ -77,3 +77,4 @@ export async function onRequest(context) {
   outgoing.set("Referrer-Policy","no-referrer");
   return new Response(response.body,{status:response.status,headers:outgoing});
 }
+

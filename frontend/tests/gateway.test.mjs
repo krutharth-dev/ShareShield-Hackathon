@@ -61,3 +61,4 @@ test("sanitizes backend connection errors",async(t)=>{
   assert.equal(response.status,502);
   assert.doesNotMatch(await response.text(),/private file content/i);
 });
+

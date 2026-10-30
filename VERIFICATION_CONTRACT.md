@@ -31,3 +31,4 @@ DOCX/XLSX/PPTX and standalone image verification are not implemented. Do not mar
 
 ## Integration
 Jayanth should save the output first, then call `verify_pdf(VerificationInput(...))` against the saved path. Return the report alongside output metadata. Frontend should display exact status/warnings and never translate SCOPED_CLEAR into “safe” or “100% protected.” Manoj's category taxonomy can be passed in, but the verifier performs its own extraction and residual scan.
+
