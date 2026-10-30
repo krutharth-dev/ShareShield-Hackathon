@@ -46,3 +46,13 @@
 .priority-global-button:hover{background:#267a68}
 .priority-global-button:focus-visible{outline:3px solid #e6fff8;outline-offset:3px}
 @media(max-width:520px){.app-header-actions{gap:7px}.priority-global-button{padding:8px 9px;font-size:10px;gap:5px}.priority-global-button svg{width:15px;height:15px}.app-header .back{font-size:9px}}
+
+/* Keep the review priority drawer reachable when the page is scrolled. */
+.priority-floating-button{position:fixed;left:16px;bottom:20px;z-index:800;display:flex;align-items:center;gap:9px;border:2px solid #6af9d9;background:#155e53;color:#f6fffd;padding:12px 18px;border-radius:999px;font-size:12px;font-weight:750;letter-spacing:.02em;box-shadow:0 8px 35px #0009;cursor:pointer}
+.priority-floating-button:hover{background:#23806e}
+.priority-floating-button:focus-visible{outline:3px solid white;outline-offset:3px}
+.uncertain-review-toggle{width:100%;display:flex;align-items:center;gap:7px;background:#352a20;border:1px solid #7f6846;color:#f4d3a4;text-align:left;padding:12px;margin:7px 0;border-radius:7px;font-size:10px;font-weight:650;cursor:pointer}
+.uncertain-review-toggle span{color:#c5ad92;font-weight:400}
+.uncertain-review-toggle:hover{border-color:#e1ad70}
+.uncertain-review-toggle:focus-visible{outline:3px solid #f6d6a4;outline-offset:2px}
+@media(max-width:520px){.priority-floating-button{left:10px;bottom:12px;padding:10px 12px;font-size:11px;z-index:800}}

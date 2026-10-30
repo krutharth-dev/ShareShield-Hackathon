@@ -8,6 +8,13 @@ page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),r
 try{
  await page.goto('http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
  assert.equal(await page.getByRole('button',{name:'Open Priorities'}).count(),1,'Priority button must be visible on first load');
+ assert.equal(await page.getByRole('button',{name:'Open Priorities anywhere'}).count(),1,'Floating priorities control must exist');
+ await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
+ await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
+ assert.equal(await page.getByRole('dialog',{name:'Sensitive information priorities'}).count(),1,'Floating priority button opens modal when scrolled');
+ await page.getByRole('button',{name:'Close priorities'}).click();
+ await page.evaluate(()=>window.scrollTo(0,0));
+
  await page.getByRole('button',{name:'Open Priorities'}).click();
  const emptyPriorityDialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await emptyPriorityDialog.count(),1,'Priority overlay must open without uploading a file');
