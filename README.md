@@ -1,8 +1,6 @@
 <div align="center">
 
-# 🛡️ ShareShield – Intelligent Sensitive
-# Data Detection and Redaction
-# System
+<h1>🛡️ ShareShield – Intelligent Sensitive<br>Data Detection and Redaction<br>System</h1>
 
 **Detect · Review · Redact · Verify · Share**
 
