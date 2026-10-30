@@ -1,0 +1,69 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+dist/
+build/
+
+# Node / React / Vite
+node_modules/
+frontend/dist/
+frontend/build/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.pnpm-store/
+
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+
+# Document inputs, temporary data and exports (privacy)
+uploads/
+outputs/
+temp/
+tmp/
+processed/
+redacted/
+reports/
+*.pdf
+*.ppt
+*.pptx
+*.docx
+*.xlsx
+*.xls
+*.csv
+# Intentionally use synthetic test files outside Git unless explicitly approved.
+
+# IDE and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Keep synthetic files and local exports out of Git
+demo-output/
+
+# Downloaded, checksum-verified pretrained assets
+backend/models/
+
+# Browser test artifacts (fictional fixtures only)
+frontend/test-results/
+frontend/playwright-report/
