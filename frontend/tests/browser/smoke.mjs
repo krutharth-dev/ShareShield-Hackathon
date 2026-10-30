@@ -13,6 +13,21 @@ try{
  });
  await page.getByRole('button',{name:/Analyze pending files/}).click();
  await page.locator('.finding-card').first().waitFor({timeout:20000});
+ assert.equal(await page.locator('.finding-card input:checked').count(),0,'No OCR candidates must be auto-selected');
+ assert.equal(await page.locator('.finding-box').count(),0,'Document should not start covered in masks');
+ await page.getByRole('button',{name:'Priorities'}).click();
+ const dialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
+ assert.equal(await dialog.count(),1,'Priority overlay opens on demand');
+ assert.equal(await dialog.locator('.priority-dialog-row').count()>=16,true,'All user-defined priorities visible');
+ assert.ok((await dialog.textContent()).includes('Aadhaar number'),'Priority #1 must be Aadhaar');
+ assert.ok((await dialog.textContent()).includes('PAN number'),'Priority #2 must be PAN');
+ await dialog.locator('.priority-dialog-row').nth(2).getByRole('button',{name:'View findings'}).click();
+ assert.ok(await page.locator('.priority-filter').textContent().then(s=>s?.includes('#3')),'Priority button filters credentials');
+ assert.equal(await page.locator('.finding-card').count(),1,'Priority filtering must not hide selections elsewhere');
+ await page.getByRole('button',{name:'Show all findings'}).click();
+ await page.getByRole('button',{name:'Select all'}).click();
+ assert.equal(await page.locator('.finding-card input:checked').count()>=3,true,'Explicit approval selects candidates');
+
  const priorities=await page.locator('.finding-card .priority-label').allTextContents();
  assert.ok(priorities.length>=3,'User-defined priority labels must be visible');
  const order=priorities.map(s=>Number(s.match(/#(\d+)/)?.[1]??99));
