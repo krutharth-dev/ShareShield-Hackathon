@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🛡️ ShareShield
-
-### Intelligent Sensitive Data Detection and Redaction System
+# 🛡️ ShareShield – Intelligent Sensitive
+# Data Detection and Redaction
+# System
 
 **Detect · Review · Redact · Verify · Share**
 
@@ -317,6 +317,8 @@ ShareShield is a **proposed student cybersecurity project**, not an anonymity gu
 - **No automatic sharing:** The final decision remains with the user, informed by the report and its limitations.
 
 ## Team and event
+
+**Project title:** ShareShield – Intelligent Sensitive Data Detection and Redaction System
 
 **Team Kalavidharu** · **Malnad College of Engineering**
 
