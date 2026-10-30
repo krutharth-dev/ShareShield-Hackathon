@@ -22,7 +22,7 @@ export function detect(text:string):Candidate[]{
  ['ADDRESS_REVIEW',/(?:^|\n)\s*((?:No\.?\s*\d{1,5}\b|(?:\d+(?:st|nd|rd|th)?\s+)?(?:Main|Cross|Street|Road|Lane)\b|Near\b|Address\s*:)[^\n]{3,95})/gim,'HIGH',.67,'Address-like line; inspect neighboring lines',1],
  ['POSTAL_CODE_REVIEW',/\b([1-9]\d{5})\b/g,'MEDIUM',.55,'Indian PIN-shaped sequence; context review',1],
  ];
- for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
+ for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
 
  // Address blocks in scanned government letters often start with a standalone
  // "To" line. Select the following name/address lines together for explicit review.
@@ -38,7 +38,7 @@ export function detect(text:string):Candidate[]{
        if(lines[j].length>140)break;
        end+=lines[j].length+1;linesAdded++;
      }
-     if(linesAdded>=2&&end>begin)found.push({category:'PERSONAL_DETAILS_BLOCK',value:text.slice(begin,end).trimEnd(),start:begin,end:end-1,risk:'HIGH',detection_confidence:.64,reason:'Name/address block after addressee; verify all highlighted lines'});
+     if(linesAdded>=2&&end>begin&&text.slice(begin,end).replace(/\[REDACTED\]/gi,'').trim())found.push({category:'PERSONAL_DETAILS_BLOCK',value:text.slice(begin,end).trimEnd(),start:begin,end:end-1,risk:'HIGH',detection_confidence:.64,reason:'Name/address block after addressee; verify all highlighted lines'});
    }
    cursor+=line.length+1;
  }
