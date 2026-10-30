@@ -4,7 +4,7 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
-import {findFaces} from './faces';
+import {findFaces,findQrCodes} from './faces';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -61,6 +61,9 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.visionIncomplete=true;
    a.warnings.push('Page '+n+': face detector could not load. No automatic face clearance; mark every portrait manually. Model files require internet on first use.');
  }
+ const qr=await findQrCodes(c);
+ if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
+ else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
  a.findings.push(...native,...optical.filter(f=>!native.some(x=>s.values.get(x.id)===s.values.get(f.id))));
  s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
  if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
@@ -118,6 +121,11 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  }catch{
    incomplete=true;
    checks.push({name:'Fresh face detection · exported page '+n,status:'incomplete',detail:'Face model was unavailable. Manual inspection of the output is mandatory.'});
+ }
+ const qr=await findQrCodes(c);
+ if(qr!==null){
+   remaining+=qr.length;
+   checks.push({name:'Fresh QR scan · exported page '+n,status:qr.length?'failed':'passed',detail:qr.length?'One or more QR codes remain in the output.':'No QR code decoded using the supported browser API.'});
  }
  if(o.text.trim()&&o.confidence<.6)incomplete=true;c.width=c.height=0;
  }
