@@ -26,3 +26,12 @@ test('review labels do not re-flag actual redaction placeholders',()=>{
  const d=detect('Name: [REDACTED]\nTo\n[REDACTED]\n[REDACTED]');
  assert.equal(d.filter(x=>['PERSON_NAME_REVIEW','ADDRESSEE_REVIEW','PERSONAL_DETAILS_BLOCK'].includes(x.category)).length,0);
 });
+
+test('institution letterhead postal code alone is not a private-data match',()=>{
+ assert.ok(!detect('Malnad College\nHassan 573202 Karnataka').some(x=>x.category==='POSTAL_CODE_REVIEW'));
+ assert.ok(detect('PIN Code: 573202').some(x=>x.category==='POSTAL_CODE_REVIEW'));
+});
+test('Aadhaar documents retain checksum-failing repeated number candidates for review',()=>{
+ const hits=detect('Your Aadhaar No. 1234 5678 9012\nVID: 1234 5678 9012 3456\nAnother copy 1234 5678 9012');
+ assert.ok(hits.filter(x=>x.category==='AADHAAR_REVIEW').length>=2);
+});
