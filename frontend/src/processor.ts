@@ -132,7 +132,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
  progress('Reopening exported bytes');if(extension==='pdf'){pdf=await openPdf(output);for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n);const tc=await page.getTextContent();const text=tc.items.map(i=>'str'in i?i.str:'').join(' ');testResidual(text,n,'PDF text');}
- const meta=await pdf.getMetadata();const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');const metadataStart=remaining;testResidual(mt,0,'metadata');if(await pdf.getAttachments())incomplete=true;
+ const meta=await pdf.getMetadata();const mt=JSON.stringify(meta.info)+' '+(meta.metadata?.getRaw()??'');testResidual(mt,0,'metadata');if(await pdf.getAttachments())incomplete=true;
  checks.push({name:'Saved PDF text, metadata and attachments',status:remaining?'failed':incomplete?'incomplete':'passed',detail:'Reopened exported PDF with PDF.js; extracted text and inspected metadata/attachments.'});}
  worker=await ocrWorker(s.analysis.language,progress);
  const count=pdf?.numPages??1;let ocrResiduals=0;
