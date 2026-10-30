@@ -21,3 +21,8 @@ test('reviews names and addresses in printed OCR lines',()=>{
  assert.ok(f.some(x=>x.category==='PERSON_NAME_REVIEW'));
  assert.ok(f.some(x=>x.category==='ADDRESS_REVIEW'));
 });
+
+test('review labels do not re-flag actual redaction placeholders',()=>{
+ const d=detect('Name: [REDACTED]\nTo\n[REDACTED]\n[REDACTED]');
+ assert.equal(d.filter(x=>['PERSON_NAME_REVIEW','ADDRESSEE_REVIEW','PERSONAL_DETAILS_BLOCK'].includes(x.category)).length,0);
+});
