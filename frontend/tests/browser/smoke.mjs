@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({acceptDownloads:true});
 page.on('dialog',d=>d.accept());
@@ -8,7 +8,7 @@ page.on('pageerror',error=>console.error('Browser page error:',error.message));
 page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),req.failure()?.errorText));
 try{
  await page.goto(process.env.TEST_URL??'http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
- assert.equal(await page.getByRole('button',{name:'Open Priorities'}).count(),1,'Priority button must be visible on first load');
+ assert.equal(await page.getByRole('button',{name:'Open Priorities',exact:true}).count(),1,'Priority button must be visible on first load');
  assert.equal(await page.getByRole('button',{name:'Open Priorities anywhere'}).count(),1,'Floating priorities control must exist');
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
  await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
@@ -16,7 +16,7 @@ try{
  await page.getByRole('button',{name:'Close priorities'}).click();
  await page.evaluate(()=>window.scrollTo(0,0));
 
- await page.getByRole('button',{name:'Open Priorities'}).click();
+ await page.getByRole('button',{name:'Open Priorities',exact:true}).click();
  const emptyPriorityDialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await emptyPriorityDialog.count(),1,'Priority overlay must open without uploading a file');
  for(const tier of ['HIGH','MEDIUM','LOW'])assert.equal(await emptyPriorityDialog.getByRole('region',{name:tier+' priority'}).count(),1);
@@ -74,10 +74,38 @@ try{
  assert.equal(await page.getByRole('dialog').count(),1);
  await page.getByRole('button',{name:'Close priorities'}).click();
  await page.setViewportSize({width:1280,height:900});
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ await page.locator('input[type="file"]').setInputFiles({name:'context.txt',mimeType:'text/plain',buffer:Buffer.from('PAN: ABCDE1234F\nEmail: optional@example.test\nBlood Group: A+\nGrade: A+\nCGPA: 9.2')});
+ await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.locator('.finding-card').first().waitFor();
+ await page.getByRole('button',{name:'Open Priorities',exact:true}).click();
+ for(const tier of ['HIGH','MEDIUM','LOW']){
+  const rows=page.getByRole('region',{name:tier+' priority'}).locator('.priority-index');
+  assert.equal(await rows.first().textContent(),'#1');
+ }
+ await page.getByRole('button',{name:'Close priorities'}).click();
+ await page.getByLabel('Sharing purpose').selectOption('medical');
+ assert.ok((await page.locator('.finding-card').filter({has:page.getByRole('heading',{name:'BLOOD GROUP',exact:true})}).textContent()).includes('MEDIUM'));
+ await page.locator('.finding-card').filter({hasText:'PAN CANDIDATE'}).locator('input').check();
+ await page.getByRole('button',{name:'Redact & verify export'}).click();
+ await page.locator('.report').waitFor();
+ assert.equal((await page.locator('.report-heading h2').textContent()).trim(),'SCOPED CLEAR');
+ const optionalBytes=await page.evaluate(async()=>await (await fetch(document.querySelector('.report-heading a').href)).text());
+ assert.ok(optionalBytes.includes('optional@example.test')&&optionalBytes.includes('Blood Group: A+'));
+ assert.ok(!optionalBytes.includes('ABCDE1234F'));
+ await page.getByLabel('Sharing purpose').selectOption('public');
+ assert.equal(await page.locator('.report').count(),0,'Context changes invalidate previous clearance');
+ await page.getByRole('button',{name:'Redact & verify export'}).click();
+ await page.locator('.report').waitFor();
+ assert.equal((await page.locator('.report-heading h2').textContent()).trim(),'FLAG','Public health exposure remains mandatory');
+ console.log('PASS purpose changes, tier-local ranks, optional disclosure and mandatory health clearance');
  // Exercise the existing synthetic printed PDF, source preview and actual
  // rasterized downloadable PDF. This does not validate handwritten accuracy.
  await page.getByRole('button',{name:/Clear workspace/}).click();
- await page.getByRole('button',{name:/Load synthetic PDF/}).click();
+ const {PDFDocument,StandardFonts}=await import('pdf-lib');
+ const fixture=await PDFDocument.create(),font=await fixture.embedFont(StandardFonts.Helvetica);
+ for(let i=0;i<2;i++){const p=fixture.addPage([595,420]);['FICTIONAL REVIEW SAMPLE '+(i+1),'Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: share the summary.'].forEach((line,j)=>p.drawText(line,{x:48,y:365-j*48,size:16,font}));}
+ await page.locator('input[type="file"]').setInputFiles({name:'fictional-two-pages.pdf',mimeType:'application/pdf',buffer:Buffer.from(await fixture.save())});
  await page.getByLabel('Printed OCR language').selectOption('eng');
  await page.getByRole('button',{name:/Analyze pending files/}).click();
  const pdfState=await Promise.race([
@@ -89,12 +117,28 @@ try{
    const errors=await page.locator('.document-work [role="alert"]').allTextContents();
    throw Error('PDF analysis failed: '+JSON.stringify({pdfState,status,errors,processing:await page.locator('.processing').allTextContents()}));
  }
+ assert.equal(await page.getByLabel('Preview page').locator('option').count(),2);
  assert.ok(await page.locator('.preview-area img').count()>0,'Original PDF preview must render');
+ await page.getByRole('button',{name:'Mark region',exact:true}).click();
+ await page.locator('.preview-area').scrollIntoViewIfNeeded();
+ const rect=await page.locator('.preview-area').boundingBox();assert.ok(rect);
+ await page.mouse.move(rect.x+30,rect.y+30);await page.mouse.down();await page.mouse.move(rect.x+120,rect.y+80,{steps:8});await page.mouse.up();
+ await page.getByLabel('Region 1 x',{exact:true}).fill('35');
+ await page.getByLabel('Region 1 width',{exact:true}).fill('100');
+ assert.equal(await page.getByLabel('Region 1 x',{exact:true}).inputValue(),'35');
+ assert.equal(await page.getByLabel('Region 1 width',{exact:true}).inputValue(),'100');
+ await page.getByRole('button',{name:'Remove region 1',exact:true}).click();
+ assert.equal(await page.locator('.manual-editor').count(),0);
+ await page.getByRole('button',{name:'Mark region',exact:true}).click();
+ console.log('PASS add, move, resize and delete manual region');
  await page.getByRole('button',{name:/Redact & verify export/}).click();
  await page.locator('.report').waitFor({timeout:90000});
  assert.ok(await page.locator('iframe[title*="Actual exported PDF"]').count()===1,'Actual exported PDF preview required');
  const statusPdf=(await page.locator('.report-heading h2').textContent())?.trim();
- assert.ok(['FLAG','UNVERIFIED','SCOPED CLEAR'].includes(statusPdf),'Verification state must be explicit');
+ assert.equal(statusPdf,'FLAG','Known unselected High exposures must flag even if OCR fails');
+ await page.getByRole('button',{name:'Select all',exact:true}).click();
+ await page.getByRole('button',{name:/Redact & verify export/}).click();
+ await page.locator('.report').waitFor({timeout:90000});
  const link=page.locator('.report-heading a[download]');
  assert.equal(await link.count(),1,'Exported PDF must have a downloadable link');
  const exportHref=await link.getAttribute('href');
@@ -112,10 +156,12 @@ try{
    });
  },exportHref);
  const pdfBytes=Buffer.from(base64,'base64');
+ await writeFile('/tmp/shareshield-browser-redacted.pdf',pdfBytes);
  assert.equal(pdfBytes.subarray(0,5).toString('utf8'),'%PDF-');
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
  const pdfTask=getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true});
  const rebuilt=await pdfTask.promise;
+ assert.equal(rebuilt.numPages,2);
  const exportedText=(await (await rebuilt.getPage(1)).getTextContent()).items.map(item=>'str' in item?item.str:'').join('');
  assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
  await pdfTask.destroy();

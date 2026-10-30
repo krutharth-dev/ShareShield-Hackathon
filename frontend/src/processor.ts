@@ -131,7 +131,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  const qr=await findQrCodes(c);
  if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
  else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
- a.findings.push(...native.filter(f=>!optical.some(x=>x.category===f.category&&s.values.get(x.id)===s.values.get(f.id))),...optical);
+ a.findings.push(...native.filter(f=>!optical.some(x=>x.category===f.category&&s.values.get(x.id)===s.values.get(f.id)&&x.boxes.some(a=>f.boxes.some(b=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y)))),...optical);
  s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
  if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
