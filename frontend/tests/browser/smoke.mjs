@@ -7,7 +7,16 @@ page.on('dialog',d=>d.accept());
 page.on('pageerror',error=>console.error('Browser page error:',error.message));
 page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),req.failure()?.errorText));
 try{
- await page.goto(process.env.TEST_URL??'http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
+ const root=new URL('/',process.env.TEST_URL??'http://127.0.0.1:4174/app').toString();
+ await page.goto(root,{waitUntil:'networkidle'});
+ assert.equal(await page.getByRole('heading',{name:/A real workflow/}).count(),1,'Presentation page must describe the live demonstration');
+ await page.getByRole('link',{name:'Launch guided demo'}).click();
+ assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),1,'Guided demo deep link must open tour');
+ assert.equal(await page.getByRole('button',{name:'Load the demo PDF'}).count(),1,'Guided tour must offer a real synthetic sample');
+ await page.getByRole('button',{name:'Close demo tour'}).click();
+ assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),0,'Tour must close without changing document state');
+ assert.equal(await page.locator('.app-header .demo-tour-toggle').getAttribute('aria-expanded'),'false');
+
  assert.equal(await page.getByRole('button',{name:'Open Priorities',exact:true}).count(),1,'Priority button must be visible on first load');
  assert.equal(await page.getByRole('button',{name:'Open Priorities anywhere'}).count(),1,'Floating priorities control must exist');
  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight));
@@ -28,6 +37,9 @@ try{
  });
  await page.getByRole('button',{name:/Analyze pending files/}).click();
  await page.locator('.finding-card').first().waitFor({timeout:20000});
+ assert.equal(await page.getByRole('region',{name:'Pre-export coverage preview'}).count(),1,'Coverage checkpoint must exist after analysis');
+ assert.ok((await page.getByRole('region',{name:'Pre-export coverage preview'}).textContent())?.includes('High findings covered'));
+
  assert.equal(await page.locator('.finding-card input:checked').count(),0,'No OCR candidates must be auto-selected');
  assert.equal(await page.locator('.finding-box').count(),0,'Document should not start covered in masks');
  await page.locator('.findings-panel .priority-trigger').click();
