@@ -6,3 +6,11 @@
 
 /* Privacy-preserving residual verification details */
 .residual-evidence{border:1px solid #8c6342;background:#231d1c;border-radius:6px;padding:18px 20px;margin:16px 0 20px;color:#f5d5b1}.residual-evidence>strong{font-size:12px}.residual-evidence p{font-size:11px;margin:8px 0;color:#d7b8a1}.residual-evidence ul{margin:10px 0;padding:0;list-style:none;display:grid;gap:7px}.residual-evidence li{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #5a4439;padding:8px 0;font-size:11px}.residual-evidence li span{font-size:10px;color:#d2aa87}.residual-evidence small{color:#d7b8a1}
+
+/* Review priority is a deterministic user preference, separate from risk severity. */
+.priority-note{font-size:10px;line-height:1.65;color:#abc7d0;padding:10px 0;margin:0;border-bottom:1px solid #263e4a}
+.priority-note strong{color:#f0c49a;font-weight:600}
+.finding-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.priority-label{font-size:9px;font-weight:700;letter-spacing:.01em;color:#abefe1;border:1px solid #2b7d71;background:#153c38;border-radius:4px;padding:4px 7px}
+.priority-label.review{color:#f4ce9a;border-color:#a0754c;background:#402d20}
+.priority-manual{font-size:8px;color:#f4ce9a;font-weight:600;letter-spacing:.02em}
