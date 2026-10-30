@@ -64,9 +64,9 @@ export function detect(text:string):Candidate[]{
  // Kannada legal and identity documents: suggest review of party identities,
  // addresses, and age. This is heuristic, not multilingual named-entity recognition.
  // Offsets must remain in original JS string units for PDF/OCR box mapping.
- const kaRole=/^\s*(?:ದೂರುದಾರ(?:ರು)?|ಫಿರ್ಯಾದಿ(?:ಯವರು|ದಾರರು)?|ಪಿರ್ಯಾದಿ|ಅರ್ಜಿದಾರ(?:ರು)?|ಅಪೀಲುದಾರ(?:ರು)?|ಆರೋಪ(?:ಿ|ಿಗಳು|ದಾರರು|ದವರು)|ಆಪಾದನಾದಾರರು|ಪ್ರತಿವಾದಿ(?:ಗಳು)?|ವಾದಿ(?:ಗಳು)?|ಪಕ್ಷಕಾರ(?:ರು)?|ಸಾಕ್ಷಿ(?:ಗಳು)?)\s*[:：.\-]?\s*/u;
+ const kaRole=/^\s*(?:ದೂರುದಾರ(?:ರು)?|ಫಿರ್ಯಾದಿ(?:ಯವರು|ದಾರರು)?|ಪಿರ್ಯಾದಿ|ಅರ್ಜಿದಾರ(?:ರು)?|ಅಪೀಲುದಾರ(?:ರು)?|ಅಪೀಲುದಾರರು|ಆರೋಪ(?:ಿ|ಿಗಳು|ದಾರರು|ದವರು)|ಆಪಾದನಾದಾರರು|ಪ್ರತಿವಾದಿ(?:ಗಳು|ಯವರು)?|ಪ್ರತ್ಯರ್ಥಿ(?:ಗಳು|ಯವರು)?|ರ[ೆಿ]?ಸ್?ಪಾಂಡೆಂಟ(?:ರು|್ಸ್|ು)?|ಉತ್ತರದಾರ(?:ರು)?|ಎದುರುದಾರ(?:ರು)?|ರಕ್ಷಣಾದಾರ(?:ರು)?|ಪ್ರತಿಸ್ಪರ್ಧಿ(?:ಗಳು)?|ವಾದಿ(?:ಗಳು)?|ಪಕ್ಷಕಾರ(?:ರು)?|ಸಾಕ್ಷಿ(?:ಗಳು)?)\s*[:：.\-]?\s*/u;
  const kaLabel=/(?:ಪೂರ್ಣ\s*)?(?:ಹೆಸರು|ತಂದೆ(?:ಯ)?\s*ಹೆಸರು|ತಾಯಿ(?:ಯ)?\s*ಹೆಸರು|ಪತಿ(?:ಯ)?\s*ಹೆಸರು|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ವಯಸ್ಸು|ಜನ್ಮ\s*ದಿನಾಂಕ|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಆಧಾರ್(?:\s*ಸಂಖ್ಯೆ)?|ಖಾತೆ(?:\s*ಸಂಖ್ಯೆ)?)\s*[:：=\-]\s*([^\r\n]{2,100})/gu;
- const kaAddress=/^(?:\s*(?:ಮನೆ\s*ನಂ\.?|ಗ್ರಾಮ|ಹೋಬಳಿ|ತಾಲ್ಲೂಕು|ತಾಲೂಕು|ಜಿಲ್ಲೆ|ವಾಸಿ|ನಿವಾಸಿ|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ಅಂಚೆ|ರಸ್ತೆ|ಬೀದಿ|ನಗರ))\s*[:：.\-]?\s*[^\r\n]{3,90}/u;
+ const kaAddress=/^\s*(?:ಮನೆ\s*ನಂ\.?|ಗ್ರಾಮ|ಹೋಬಳಿ|ತಾಲ್ಲೂಕು|ತಾಲೂಕು|ಜಿಲ್ಲೆ|ಹಾಲಿ\s*ವಾಸ|ವಾಸಿ|ನಿವಾಸಿ|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ಅಂಚೆ|ರಸ್ತೆ|ಬೀದಿ|ನಗರ|ಪಿನ್\s*ಕೋಡ್)\s*[:：.\-]?\s*[^\r\n]{3,100}/u;
  const kaCase=/(?:ಪ್ರಕರಣ|ದಾವೆ|ಅಪೀಲು|ಕ್ರಿಮಿನಲ್|ಮೊಕದ್ದಮೆ|ನ್ಯಾಯಾಲಯ)[^\n]{0,38}?\b(\d{1,6}\s*\/\s*\d{4})\b/gu;
  const pushKa=(category:string,value:string,start:number,risk:Risk,confidence:number,reason:string)=>{
    if(!value.trim()||/^\s*(?:\[REDACTED\]\s*)+$/i.test(value))return;
@@ -82,6 +82,22 @@ export function detect(text:string):Candidate[]{
  for(let i=0;i<kaLines.length;i++){
    const line=kaLines[i];const role=line.match(kaRole);
    if(role){
+     // Preserve each full party/address block, including its continuation lines.
+     // These are review candidates and are never automatically redacted.
+     let blockEnd=kaOffset+line.length,blockCursor=blockEnd+1,blockLines=0;
+     for(let j=i+1;j<Math.min(i+12,kaLines.length);j++){
+       const next=kaLines[j],trimmed=next.trim();
+       if(!trimmed||/^(?:v\s*\/\s*s|vs\.?|ವಿರುದ್ಧ|ವಿರುದ್ದ)$/iu.test(trimmed)||
+          kaRole.test(next)||next.length>130||blockLines>=10||
+          !/[\u0C80-\u0CFF]/u.test(next))break;
+       blockEnd=blockCursor+next.length;blockCursor+=next.length+1;blockLines++;
+     }
+     if(blockLines>=1){
+       const firstNonspace=line.search(/\S/u);
+       const start=kaOffset+Math.max(0,firstNonspace);
+       pushKa('KANNADA_PARTY_ADDRESS_BLOCK_REVIEW',text.slice(start,blockEnd),start,'HIGH',.65,
+         'Complete Kannada party details including possible multi-line address; verify all lines');
+     }
      const first=line.slice(role[0].length).trim();
      if(first&&first.length<=100&&/[\u0C80-\u0CFF]/u.test(first)){
        const ix=line.indexOf(first,role[0].length);
@@ -107,7 +123,29 @@ export function detect(text:string):Candidate[]{
    }
    kaOffset+=line.length+1;
  }
- for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context)||/aadha[ar]*|आधार|ಆಧಾರ್|uidai/i.test(text))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+ // A missing or mistranscribed respondent label must not cause its second
+ // address to be silently skipped. Use the versus divider as a second cue.
+ const versus=/^\s*(?:v\s*\/\s*s|vs\.?|ವಿರುದ್ಧ|ವಿರುದ್ದ)\s*$/iu;
+ let scanOffset=0;
+ for(let i=0;i<kaLines.length;i++){
+   const line=kaLines[i],at=scanOffset;
+   scanOffset+=line.length+1;
+   if(!versus.test(line)||!kaLines.slice(0,i).some(x=>kaRole.test(x)))continue;
+   if(found.some(f=>f.category==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW'&&f.start>at))continue;
+   let start=-1,end=-1,offset=scanOffset,count=0;
+   for(let j=i+1;j<Math.min(kaLines.length,i+14);j++){
+     const next=kaLines[j],trimmed=next.trim();
+     if(!trimmed){if(count)break;offset+=next.length+1;continue;}
+     if(next.length>130||!/[\u0C80-\u0CFF]/u.test(next))break;
+     if(start<0)start=offset+next.search(/\S/u);
+     end=offset+next.length;offset+=next.length+1;count++;
+   }
+   if(count>=2&&start>=0)pushKa('KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW',
+     text.slice(start,end),start,'HIGH',.55,
+     'Potential respondent and multi-line address after versus; confirm against page pixels');
+ }
+ const labelledAadhaarDigits=new Set<string>();
+ for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const lineStart=text.lastIndexOf('\n',m.index!)+1;const context=text.slice(Math.max(lineStart,m.index!-90),m.index!);const locallyLabelled=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ)/iu.test(context);if(locallyLabelled)labelledAadhaarDigits.add(m[0].replace(/\D/g,''));if(valid||locallyLabelled||labelledAadhaarDigits.has(m[0].replace(/\D/g,'')))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
 
  // Review 4-4-4 groups even with OCR separators, Kannada/Devanagari digits,
  // or an unreliable Aadhaar checksum. This intentionally does not authenticate IDs.
@@ -121,8 +159,10 @@ export function detect(text:string):Candidate[]{
    const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
    if(digit.length!==12)continue;
    const valid=validAadhaar(digit);
-   const near=text.slice(Math.max(0,m.index!-110),Math.min(text.length,m.index!+m[0].length+20));
-   if(!valid&&!aadhaarContext.test(near)&&!aadhaarContext.test(text))continue;
+   const hereStart=text.lastIndexOf('\n',m.index!)+1;
+   const hereEnd=text.indexOf('\n',m.index!);
+   const near=text.slice(Math.max(hereStart,m.index!-110),Math.min(hereEnd<0?text.length:hereEnd,m.index!+m[0].length+20));
+   if(!valid&&!aadhaarContext.test(near)&&!labelledAadhaarDigits.has(digit))continue;
    if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
    found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.5,reason:'12-digit Aadhaar-shaped sequence. Verify duplicated or OCR-damaged numbers manually.'});
  }
