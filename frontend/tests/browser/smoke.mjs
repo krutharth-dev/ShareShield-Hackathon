@@ -7,6 +7,13 @@ page.on('pageerror',error=>console.error('Browser page error:',error.message));
 page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),req.failure()?.errorText));
 try{
  await page.goto('http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
+ assert.equal(await page.getByRole('button',{name:'Open Priorities'}).count(),1,'Priority button must be visible on first load');
+ await page.getByRole('button',{name:'Open Priorities'}).click();
+ const emptyPriorityDialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
+ assert.equal(await emptyPriorityDialog.count(),1,'Priority overlay must open without uploading a file');
+ assert.equal(await emptyPriorityDialog.locator('.priority-dialog-row').count(),16,'All 16 priority categories must be listed before upload');
+ await page.getByRole('button',{name:'Close priorities'}).click();
+
  await page.locator('input[type="file"]').setInputFiles({
    name:'fictional-identity.txt',mimeType:'text/plain',
    buffer:Buffer.from('Name: Sample Person\nEmail: fictional@example.test\nPassword: DummySecret4829\nStudent ID: TEST2026A\n')

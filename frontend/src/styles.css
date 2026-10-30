@@ -39,3 +39,10 @@
 .priority-dialog-footer{padding:14px 24px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #31525f}
 .priority-dialog-footer p{font-size:10px;line-height:1.5;color:#aec3cd;margin:0}
 @media(max-width:520px){.priority-dialog-header{padding:16px}.priority-dialog-row{padding:11px 14px;gap:9px}.priority-dialog-row>button{padding:9px 6px}.priority-dialog-description strong{font-size:11px}.priority-dialog-header h2{font-size:17px}.priority-dialog-footer{padding:12px 14px}.priority-index{width:30px;height:30px}.priority-dialog{max-height:90dvh}}
+
+/* Always-visible navigation shortcut. This must exist before file upload and analysis. */
+.app-header-actions{display:flex;align-items:center;gap:16px;margin-left:auto;min-width:0}
+.priority-global-button{display:inline-flex;align-items:center;gap:8px;padding:11px 17px;white-space:nowrap;border-radius:7px;border:2px solid #64ebc9;background:#1b6657;color:#f6fffd;font-size:12px;font-weight:750;letter-spacing:.025em;cursor:pointer;box-shadow:0 0 0 3px #42bd9c18}
+.priority-global-button:hover{background:#267a68}
+.priority-global-button:focus-visible{outline:3px solid #e6fff8;outline-offset:3px}
+@media(max-width:520px){.app-header-actions{gap:7px}.priority-global-button{padding:8px 9px;font-size:10px;gap:5px}.priority-global-button svg{width:15px;height:15px}.app-header .back{font-size:9px}}
