@@ -16,12 +16,12 @@ class VerificationInput:
     timeout_seconds: float = 20.0
 
 PATTERNS = {
- "email": re.compile(r"(?i)\\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}\\b"),
- "phone": re.compile(r"(?<!\\w)(?:\\+?\\d[\\d .()\\-]{7,}\\d)(?!\\w)"),
- "aadhaar_like": re.compile(r"(?<!\\d)(?:\\d[ -]?){12}(?!\\d)"),
- "pan_like": re.compile(r"(?i)\\b[A-Z]{5}\\d{4}[A-Z]\\b"),
+ "email": re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+ "phone": re.compile(r"(?<!\w)(?:\+?\d[\d .()\-]{7,}\d)(?!\w)"),
+ "aadhaar_like": re.compile(r"(?<!\d)(?:\d[ -]?){12}(?!\d)"),
+ "pan_like": re.compile(r"(?i)\b[A-Z]{5}\d{4}[A-Z]\b"),
 }
-def _norm(s): return re.sub(r"\\s+", " ", s).strip().casefold()
+def _norm(s): return re.sub(r"\s+", " ", s).strip().casefold()
 def _values(items):
  out=[]
  for x in items:
