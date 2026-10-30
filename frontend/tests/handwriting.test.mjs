@@ -1,0 +1,17 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {detectInkLines} from '../src/handwriting.ts';
+test('proposes each synthetic handwritten dark-ink line, even when OCR returns no words',()=>{
+ const w=320,h=220,p=new Uint8ClampedArray(w*h*4);p.fill(255);
+ for(const y of [35,80,127,178])for(let dy=0;dy<9;dy++)for(let x=25;x<240;x++){
+  if(x%13===0||dy%3===0)continue;
+  const i=((y+dy)*w+x)*4;p[i]=43;p[i+1]=35;p[i+2]=119;p[i+3]=255;
+ }
+ const rows=detectInkLines(p,w,h);
+ assert.equal(rows.length,4);
+ for(const y of [35,80,127,178])assert.ok(rows.some(b=>b.y<=y&&b.y+b.height>=y+8));
+});
+test('empty white pages do not produce fabricated handwriting findings',()=>{
+ const p=new Uint8ClampedArray(200*100*4);p.fill(255);
+ assert.deepEqual(detectInkLines(p,200,100),[]);
+});
