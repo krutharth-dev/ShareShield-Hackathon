@@ -7,6 +7,7 @@ import {detect,masked,verificationStatus,type Candidate,type Risk} from './detec
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLines} from './handwriting';
+import {qrExportStatus} from './verification-policy';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -200,7 +201,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    checks.push({name:'Fresh face detection · exported page '+n,status:'incomplete',detail:'Face model was unavailable. Manual inspection of the output is mandatory.'});
  }
  const qr=await findQrCodes(c);
- if(qr?.length){
+ if(qrExportStatus(qr===null?null:qr.length)==='failed'){
    for(const _ of qr)recordResidual('QR_CODE_REMAINS',n,'QR scan');
    checks.push({name:'Fresh QR scan · exported page '+n,status:'failed',detail:'QR code remains visible/decodable in the export. Redact the full QR region.'});
  }else{
