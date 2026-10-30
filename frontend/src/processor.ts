@@ -201,7 +201,8 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    checks.push({name:'Fresh face detection · exported page '+n,status:'incomplete',detail:'Face model was unavailable. Manual inspection of the output is mandatory.'});
  }
  const qr=await findQrCodes(c);
- if(qrExportStatus(qr===null?null:qr.length)==='failed'){
+ const qrCheckStatus=qrExportStatus(qr===null?null:qr.length);
+ if(qr!==null&&qrCheckStatus==='failed'){
    for(const _ of qr)recordResidual('QR_CODE_REMAINS',n,'QR scan');
    checks.push({name:'Fresh QR scan · exported page '+n,status:'failed',detail:'QR code remains visible/decodable in the export. Redact the full QR region.'});
  }else{
