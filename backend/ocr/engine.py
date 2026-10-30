@@ -2,7 +2,14 @@
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
+import os
+import pytesseract
 
+if os.name == "nt":
+    tesseract_path = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
+    if os.path.exists(tesseract_path):
+        pytesseract.pytesseract.tesseract_cmd = tesseract_path
 @dataclass
 class OCRWord:
     text: str
