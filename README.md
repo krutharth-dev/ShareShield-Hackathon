@@ -2,354 +2,353 @@
 
 <h1>🛡️ ShareShield – Intelligent Sensitive<br>Data Detection and Redaction<br>System</h1>
 
-**Detect · Review · Redact · Verify · Share**
+**Detect · Prioritize · Review · Redact · Verify · Share**
 
-**Tech Shodha 2026** · 24-Hour Technical Hackathon · Cybersecurity
+**Tech Shodha 2026 · 24-Hour Technical Hackathon · Cybersecurity**
 
-**Hackathon workstream begins: 30 October 2026**
-
-**Team Kalavidharu** · Malnad College of Engineering
+**Team Kalavidharu · Malnad College of Engineering**
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Hackathon build status (30 October 2026): Planning and documentation.** This separate Tech Shodha repository currently contains only the README—no application or backend code. Implementation tasks for this hackathon workstream are planned for 30–31 October. The diagrams below show the proposed MVP and experiment, not completed work or validated results. The broader ShareShield concept and other development work predate this hackathon repository; this timeline applies **only to the Tech Shodha workstream**.
+> **Hackathon workstream opened 30 October 2026.** This repository currently contains **documentation only**, not a deployed application. The diagrams, feature matrix, test strategy, pitch and schedule describe the **proposed Tech Shodha build**; they are not proof that features, benchmarks or deployment have been completed. ShareShield as a broader project was explored before this separate hackathon workstream.
 
-## Contents
+## Project at a glance
 
-- [Hackathon sprint](#hackathon-sprint)
-- [The problem](#the-problem)
-- [Our solution](#our-solution)
-- [End-to-end workflow](#end-to-end-workflow)
-- [System architecture](#system-architecture)
-- [Detection and user review](#detection-and-user-review)
-- [Export verification workflow](#export-verification-workflow)
-- [Why the verification gate matters](#why-the-verification-gate-matters)
-- [MVP scope and technology](#mvp-scope-and-technology)
-- [Planned demo](#planned-demo)
-- [Validation plan](#validation-plan)
-- [Future scope](#future-scope)
+**ShareShield** is a proposed web platform for detecting and redacting sensitive information in **multiple file formats** and **English, Kannada and Hindi**. It aims to recognize ordinary printed text, scanned pages and **handwritten content where recognition is reliable enough**, give the most sensitive findings priority, let the user approve redactions, and independently recheck the *saved* output before any sharing decision.
+
+**Expanded hackathon requirements:** batch/multi-file upload; PDF, DOCX, XLSX/CSV, PPTX, TXT and image inputs; three-language detection; handwritten-image/scanned-PDF support; risk-based review; file-specific redaction; export verification; a public Cloudflare-based frontend.
+
+> The goal is **risk-aware, verified redaction**—not simply drawing a black rectangle over visible text.
+
+### Navigation
+
+- [Problem and proposed solution](#problem-and-proposed-solution)
+- [Complete new workflow](#complete-new-workflow)
+- [Multi-file and multilingual processing](#multi-file-and-multilingual-processing)
+- [Risk-prioritized review](#risk-prioritized-review)
+- [Redaction and post-export verification](#redaction-and-post-export-verification)
+- [Deployment architecture](#deployment-architecture)
+- [Technical stack and MVP priorities](#technical-stack-and-mvp-priorities)
+- [Innovation and evaluation](#innovation-and-evaluation)
+- [Round 1 judging pitch](#round-1-judging-pitch)
+- [24-hour team execution plan](#24-hour-team-execution-plan)
+- [Demo and acceptance checklist](#demo-and-acceptance-checklist)
 - [Limitations and privacy](#limitations-and-privacy)
 - [Team and event](#team-and-event)
 - [References](#references)
 
-## Hackathon sprint
+## Problem and proposed solution
 
-**30 October 2026 — project kickoff for the dedicated Tech Shodha workstream.** We are using this repository to organize the hackathon-specific MVP, workflows, implementation priorities and eventual demonstration. Previous ShareShield project exploration exists separately; this repo does not claim the whole idea was first conceived today.
+A student adds a black rectangle over an ID on a PDF certificate. It *looks* private, but the number may remain extractable from the underlying PDF text. The same sharing workflow becomes harder when users have **spreadsheets, presentations, scanned forms, different languages or handwritten documents**.
 
-| When | Hackathon workstream goal | Status in this repository |
-| --- | --- | --- |
-| **Day 1 · 30 Oct** | Define MVP, document workflows, establish test cases and begin implementation | README/documentation in place; implementation not yet committed |
-| **Day 2 · 31 Oct** | Integrate, test, measure and prepare a demo | Planned; not yet evidenced |
+ShareShield proposes a workflow in which the system finds candidate sensitive information, **prioritizes higher-risk exposure**, offers user-controlled removal, and then opens the **actual exported file** to check for remaining data.
 
-**Current repository contents:** `README.md` only. Code, results and demonstrations will be described as completed only after they are actually added or verified.
+**Example with fictional information:** “Student ID: 24CS00091” may still be copyable even when its on-screen representation is visually obscured.
 
-## The problem
+## Complete new workflow
 
-**A document can look protected and still expose an ID.**
-
-Imagine a student who adds a black rectangle over an identification number on a PDF certificate. It appears hidden, but the original text can sometimes still be searched, selected, or copied from the exported PDF. Other sensitive content may remain in metadata or attachments.
-
-```text
-What the student sees:             What a text extractor might still find:
-
-  CERTIFICATE / APPLICATION          "Student ID: 24CS00091"
-  Student: Maya Rao
-  Student ID: ████████████            A visual cover is not data removal.
-```
-
-*Fictional example used for explanation.*
-
-This matters to students, job applicants, and offices sharing certificates, forms, and personal records.
-
-**Core principle: Visual masking ≠ confirmed data removal.**
-
-## Our solution
-
-ShareShield proposes a **reviewable document-privacy workflow** that helps a user find sensitive information, choose what to remove, redact it in a **new file**, and check the **actual saved output** before sharing.
-
-Rather than hiding everything automatically, the system presents *candidate* detections. The user decides what needs removal; uncertain or failed verification returns the file to review.
-
-### The four core stages
-
-| Stage | Planned action | Outcome |
-| --- | --- | --- |
-| **01 · Find** | Extract PDF text or run OCR on scans/images; use Presidio and patterns to detect candidate fields | Suggested sensitive regions |
-| **02 · Decide** | Show findings in context and let users keep or select each one | User-approved redaction selection |
-| **03 · Remove** | Apply true PDF redaction or overwrite image pixels; save a separate candidate file | New redacted output |
-| **04 · Re-check** | Reopen saved output, re-extract text, render/OCR and check supported file structures | Scoped verification report |
-
-## End-to-end workflow
-
-This is the **user-facing journey** proposed for the hackathon MVP.
+This is the target **end-to-end user journey**. Each uploaded file has its own processing and verification status, and the batch report summarizes those results.
 
 ```mermaid
 flowchart TD
-    A["Choose a PDF, PNG or JPEG"] --> B{"File supported and within limits?"}
-    B -->|No| X["Reject file and explain why"]
-    B -->|Yes| C["Extract text or perform OCR"]
-    C --> D["Detect candidate sensitive data"]
-    D --> E["Show findings to user"]
-    E --> F["User keeps or selects each finding"]
-    F --> G["Apply redaction to a new copy"]
-    G --> H["Save and reopen exported file"]
-    H --> I["Run independent export checks"]
-    I --> J{"Verification result"}
-    J -->|Residual exposure| K["FLAG: return to review"]
-    J -->|Failed, skipped or uncertain| L["UNVERIFIED: do not claim clear"]
-    J -->|Completed scoped checks clear| M["Show scoped report for final user review"]
-    K --> E
-    L --> E
-    M --> N["User decides whether to share"]
+    A["Open ShareShield web app"] --> B["Upload one or many files"]
+    B --> C["Validate type, size, encryption and safety"]
+    C --> D{"Supported file?"}
+    D -->|No| X["Reject / explain unsupported format"]
+    D -->|Yes| E["Extract structured content or render pages"]
+    E --> F["Language-aware OCR when necessary"]
+    F --> G["Detect sensitive information"]
+    G --> H["Classify privacy risk and recognition confidence"]
+    H --> I["Prioritized findings for every file"]
+    I --> J["User approves, edits or manually marks regions"]
+    J --> K["Apply format-specific redaction"]
+    K --> L["Save new file without overwriting original"]
+    L --> M["Independently reopen and verify exported output"]
+    M --> N{"Verification status for this file"}
+    N -->|Exposure remains| O["FLAG: correct and retry"]
+    N -->|Incomplete / uncertain| P["UNVERIFIED: review required"]
+    N -->|Scoped checks pass| Q["Show evidence + reviewed download"]
+    O --> I
+    P --> I
+    Q --> R["Combined batch report"]
 ```
 
-A *scoped clear* outcome means **the completed checks found no selected exposure**. It does **not** establish that every hidden or identifying detail has been removed.
+**Important:** A scoped-clear result is not a guarantee of anonymity or universal security. Every unsupported operation, failed check, uncertain OCR result and uninspected structure must be visible to the user.
 
-## System architecture
+## Multi-file and multilingual processing
 
-The MVP is planned as a **CPU-friendly, locally run web application**, using no paid APIs. A React interface communicates with a local FastAPI service that coordinates detection, redaction, and verification.
+A user can select **multiple different input files in the same session**. The system detects the format first, uses an appropriate parser or OCR path, and records results separately.
+
+| Input | Planned extraction | Redaction strategy | Important verification caveat |
+| --- | --- | --- | --- |
+| Searchable PDF | PDF text extraction | True PDF content redaction + full rewrite | Check output text, rendering and supported structures |
+| Scanned / handwritten PDF | Render pages + OCR / handwriting recognition | Redact relevant page regions; remove underlying content | Low-confidence handwriting must remain **UNVERIFIED** |
+| PNG / JPEG images | OCR / handwriting recognition | Permanently replace selected pixels | Reinspect output pixels and rerun OCR |
+| DOCX | Paragraphs, tables, supported embedded text/images | Modify relevant content and create a new document | Hidden/embedded objects may prevent a clear result |
+| XLSX / CSV | Cells, sheets, formulas where applicable | Redact identified cells and other selected content | Hidden sheets, formulas and comments need explicit checks |
+| PPTX | Slide text, tables and supported images | Modify relevant text/objects in a new presentation | Notes, masters and embedded objects need explicit checks |
+| TXT | Plain-text parsing | Replace selected spans in a new file | Recheck the exported file |
+
+**No claim of arbitrary-file support:** unsupported, password-protected or unusually complex files should be rejected or labeled unverified. Detection in a format is not the same thing as guaranteed safe export.
+
+### Language-routing workflow
+
+**Target languages:** English, Kannada (ಕನ್ನಡ) and Hindi (हिन्दी). A single file may contain multiple languages.
 
 ```mermaid
-flowchart TB
-    U["User in browser"] --> UI["React review interface"]
-    UI <--> API["FastAPI local service"]
-
-    subgraph Processing["Document processing"]
-        EX["Text extraction / PDF parsing"]
-        OCR["Tesseract OCR"]
-        DET["Presidio + pattern matching"]
-    end
-
-    API --> EX
-    API --> OCR
-    EX --> DET
-    OCR --> DET
-    DET --> API
-
-    API --> RED["PyMuPDF / image pixel redaction"]
-    RED --> SAVE["New saved output"]
-
-    subgraph Verification["Post-export checks"]
-        TEXT["Fresh text extraction: pypdf / pdfminer"]
-        VIS["Render pages + OCR"]
-        STRUCT["Inspect metadata and attachments"]
-    end
-
-    SAVE --> TEXT
-    SAVE --> VIS
-    SAVE --> STRUCT
-    TEXT --> REPORT["Scoped verification report"]
-    VIS --> REPORT
-    STRUCT --> REPORT
-    REPORT --> API
+flowchart TD
+    A["Document / image content"] --> B{"Content type"}
+    B -->|Digital text| C["Direct parser / Unicode text"]
+    B -->|Scanned or photographed| D["Printed-text OCR"]
+    B -->|Handwriting| E["Handwriting recognizer if available"]
+    C --> F["Identify language per region"]
+    D --> F
+    E --> G{"Recognition reliable?"}
+    G -->|Yes| F
+    G -->|No| H["Uncertain region + manual review"]
+    F --> I["English / Kannada / Hindi aware detection"]
+    I --> J["Candidate findings + location + confidence"]
+    H --> J
 ```
 
-### Planned responsibilities
+Printed-text OCR and handwriting recognition are **different engineering problems**. Tesseract language packs can support printed English, Kannada and Hindi; handwritten Kannada/Hindi needs a separately evaluated recognizer or a manual-region fallback. Unknown or low-confidence text must never be silently treated as “no sensitive data.”
 
-| Component | Technology | Role |
+## Risk-prioritized review
+
+After detection, the system assigns a **privacy-risk priority** independently of its **recognition confidence**. Users see high-priority findings first and can change any suggested redaction.
+
+| Example risk tier | Example content | Proposed UI behavior |
 | --- | --- | --- |
-| User interface | React | File upload, finding selection, review, report |
-| Service | Python + FastAPI | Validate files and orchestrate workflow |
-| Candidate detection | Microsoft Presidio + patterns | Identify selected text-based personal data |
-| OCR | Tesseract | Read text in scans and images |
-| Redaction | PyMuPDF + image pixel editing | Remove selected PDF content or image pixels |
-| Export verification | pypdf / pdfminer + Tesseract | Inspect the **saved bytes**, including rendered output |
-| File hygiene | PDF rewrite and supported structure checks | Remove and check supported metadata/attachments |
+| **Critical** | Passwords, API tokens, secret credentials | Put first; strongly recommend removal |
+| **High** | Aadhaar, PAN, bank-account/payment identifiers | Highlight and preselect for user review |
+| **Medium** | Phone number, email, DOB, personal address | Group and suggest redaction as appropriate |
+| **Context-dependent** | Name, organization, unclassified personal details | Let surrounding document context affect risk |
 
-**Independence matters:** verification should reread the saved export through a separate parser where practical, not simply trust the initial detection result or original preview. OCR and detector blind spots can still be shared between the two stages.
-
-## Detection and user review
-
-The proposed initial detection scope is **email addresses, phone numbers, and selected ID patterns** in English PDFs and images. OCR handles scanned or image-based text when confidence is sufficient.
+These categories are **initial policy rules, not measured model scores**. A name together with a bank statement or medical context may deserve a higher priority than a name alone.
 
 ```mermaid
 flowchart TD
-    A["Extracted or OCR text"] --> B["Presidio and pattern checks"]
-    B --> C["Candidate fields with context"]
-    C --> D{"User's decision"}
-    D -->|Remove| E["Add to redaction selection"]
-    D -->|Keep| F["Leave unchanged"]
-    D -->|Missed or uncertain| G["Review and manually identify region"]
-    E --> H["Confirmed removal plan"]
-    F --> H
-    G --> H
-    H --> I["Perform file-format-specific redaction"]
+    A["Candidate sensitive region"] --> B["Identify category and context"]
+    B --> C["Determine risk tier"]
+    A --> D["Estimate recognition confidence"]
+    C --> E["Risk-prioritized dashboard"]
+    D --> E
+    E --> F{"User decision"}
+    F -->|Remove| G["Queue for redaction"]
+    F -->|Keep| H["Leave with user approval"]
+    F -->|Uncertain / missed area| I["Manual marking or correction"]
+    I --> G
+    G --> J["Create output and verify"]
+    H --> J
 ```
 
-The user keeps control. An automatic detection is **a suggestion**, not proof that all personal data has been found. Low OCR confidence should be treated as **uncertain**, never automatically *clear*.
+**Example:** A blurry handwritten bank-account number could have **high privacy risk but low OCR confidence**. That must become a **high-priority manual-review task**, not a false clear result.
 
-## Export verification workflow
+## Redaction and post-export verification
 
-This is the main engineering focus of ShareShield. A new file is not considered checked just because the on-screen result looks correct.
+The redaction method must match the file type: **remove data, not just hide it visually**. Original files are preserved; ShareShield creates separately named outputs.
 
 ```mermaid
 flowchart TD
-    A["Redacted candidate file saved"] --> B["Reopen saved bytes"]
-    B --> C["Re-extract PDF text"]
-    B --> D["Render pages and run OCR"]
-    B --> E["Inspect supported metadata / attachments"]
-    C --> F["Compare against selected values + rescan"]
+    A["New redacted output file"] --> B["Reopen actual saved bytes"]
+    B --> C["Fresh text / object extraction"]
+    B --> D["Render and OCR output where applicable"]
+    B --> E["Check supported metadata, notes, sheets, attachments"]
+    C --> F["Compare selected values and run fresh candidate scan"]
     D --> F
     E --> F
-    F --> G{"What did the checks find?"}
-    G -->|Selected exposure remains| H["FLAG"]
-    G -->|Check failed, skipped or inconclusive| I["UNVERIFIED"]
-    G -->|No exposure in completed checks| J["SCOPED CLEAR"]
-    H --> K["Return to user review"]
+    F --> G{"Evidence"}
+    G -->|Residual sensitive content| H["FLAG"]
+    G -->|Skipped, failed or uncertain checks| I["UNVERIFIED"]
+    G -->|No exposure found within completed checks| J["SCOPED CLEAR"]
+    H --> K["Return to review / redaction"]
     I --> K
-    J --> L["Show report and limits"]
-    L --> M["Final user review before share"]
+    J --> L["Present checks, limitations and file report"]
+    L --> M["User reviews before download/share"]
 ```
 
-### How to read a report
+### Planned verification report
 
-| Illustrative result | Interpretation | Planned action |
+Each file should display: filename/format, selected redactions, risk categories, checks attempted, checks passed, checks skipped, remaining findings, warnings and an unambiguous **FLAG / UNVERIFIED / SCOPED CLEAR** label. A batch is **not all-clear** if even one file fails or remains unverified.
+
+## Deployment architecture
+
+**Cloudflare is the preferred public-facing platform.** The planned architecture separates the website from CPU-heavy parsing, OCR and document rewriting.
+
+```mermaid
+flowchart TD
+    U["Browser / user"] --> CF["Cloudflare Pages: React frontend"]
+    CF --> API["API proxy / request routing"]
+    API --> PY["Python FastAPI processing backend"]
+    PY --> PARSE["PDF / Office / spreadsheet / image parsers"]
+    PY --> LANG["Printed OCR + optional handwriting model"]
+    PY --> RISK["PII recognition + risk ranking"]
+    PY --> RED["Format-specific redaction"]
+    RED --> VERIFY["Reopen output and verify"]
+    VERIFY --> PY
+    PY --> API
+    API --> CF
+```
+
+**Preferred backend:** Cloudflare Containers if a suitable **Workers Paid** account is available. **Practical fallback:** Cloudflare Pages frontend + a Docker/FastAPI backend hosted on Render. A standard static Pages site cannot run an entire native Python/Tesseract/Office-processing service by itself.
+
+- Cloudflare Pages React guide: https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/
+- Cloudflare Containers pricing and availability: https://developers.cloudflare.com/containers/platform/pricing/
+
+**Deployment status:** Planned, **not deployed from this repository**. Public-server uploads are processed **remotely** and must not be described as private on-device processing. Use only synthetic files for the public hackathon demo; enforce file-size limits, isolation and temporary-file deletion.
+
+## Technical stack and MVP priorities
+
+| Layer | Candidate technology | Purpose |
 | --- | --- | --- |
-| **FLAG** | A selected sensitive value still appears in checked output | Return for correction; pause sharing |
-| **UNVERIFIED** | A required check failed, was skipped, timed out or is unreliable | Do **not** claim the file is safe |
-| **Scoped clear** | No selected exposure found by the checks actually completed | Present evidence and limitations for user review |
+| Frontend | React + TypeScript + Vite | Upload, multi-file worklist and review |
+| API | Python + FastAPI | Routing, validation and job processing |
+| Text-sensitive-data detection | Patterns + Microsoft Presidio where suitable | Identify candidate fields |
+| PDF | PyMuPDF | Parse and apply content redactions |
+| Office | python-docx, python-pptx, openpyxl | Parse and edit supported content |
+| OCR | Tesseract: English, Kannada and Hindi language data | Printed-text extraction |
+| Handwriting | Evaluated handwriting model or manual region marking | Best-effort handwritten content |
+| Verification | Separate parsers + rendered OCR + format-specific structural checks | Inspect actual exported bytes |
+| Deployment | Cloudflare Pages; Containers or Render for FastAPI | Host frontend and processing service |
 
-For PDFs, the proposed MVP includes checking that selected content is removed, metadata/attachments are handled, and a **full rewritten save** is performed with appropriate garbage collection. Encrypted or unsupported inputs are rejected rather than silently passed through.
+### Reality-based priorities for a 24-hour event
 
-## Why the verification gate matters
+| Priority | Acceptance target |
+| --- | --- |
+| **P0 — Working core** | Real PDF/image upload, batch selection, English detection/OCR, risk-prioritized UI, user approval, content redaction, scoped export verification and a reachable web demo |
+| **P1 — Expansion** | DOCX/XLSX/PPTX parsing + supported redaction, printed Kannada/Hindi OCR, per-file warnings and combined report |
+| **P2 — Stretch** | Dependable handwritten English/Kannada/Hindi recognition, complex hidden-object sanitization and advanced batch processing |
 
-Tools such as Adobe Acrobat already provide PDF redaction and sanitization. Presidio already performs sensitive-data detection. ShareShield **does not claim to invent those capabilities**.
+The **full product vision** includes every listed format and language; the **demonstrated MVP must state exactly which combinations actually work**. A best-effort detector is not permission to mark uninspected documents safe.
 
-Instead, it asks a testable question:
+## Innovation and evaluation
 
-> **Can a separate post-export verification gate reduce undetected leaks in our defined document workflow?**
+The research contribution is **not** inventing OCR or file redaction. Adobe Acrobat already redacts/sanitizes PDFs, and Presidio already detects PII. ShareShield asks:
 
-### Proposed paired experiment
+> **Can risk-prioritized human review and an independent post-export verification gate reduce undetected leaks across the supported file/language combinations?**
+
+### Planned fair comparison
 
 ```mermaid
 flowchart LR
-    I["Same synthetic inputs"] --> A["Same detector"]
-    A --> R["Same user review"]
-    R --> D["Same redactor and sanitization"]
-    D --> E["Export"]
-    E --> B["Baseline: no additional gate"]
-    E --> S["ShareShield: re-open and verify"]
-    S --> T{"Check outcome"}
-    T -->|Clear within scope| P["Report for review"]
-    T -->|Leak / uncertainty| F["Flag and return"]
+    A["Same synthetic ground-truth documents"] --> B["Same extraction / detection"]
+    B --> C["Same user review and redactor"]
+    C --> D["Create candidate export"]
+    D --> E["Baseline: no extra post-export gate"]
+    D --> F["ShareShield: independent export check"]
+    F --> G{"Leak or uncertainty?"}
+    G -->|Yes| H["Flag / return to review"]
+    G -->|No in completed checks| I["Scoped report"]
 ```
 
-The **only experimental change** should be the added export-verification gate. The baseline must still use proper redaction, sanitization, and user review; deliberately weak black-box overlays belong in a **separate stress-test set**, not as an unfair primary baseline.
+**Compare paired files** using the same formats, detectors, user choices and redaction procedures. Measure precision, recall, residual leaks caught, undetected leak rate, false alarms and added processing time. Difficult overlays are useful **stress tests**, not an intentionally weak primary baseline.
 
-## MVP scope and technology
+**No measured accuracy, benchmark results, universal novelty or certification are claimed.**
 
-The team has defined a deliberately small, testable hackathon target.
+## Round 1 judging pitch
 
-| Area | Proposed MVP |
-| --- | --- |
-| Formats | English PDFs, PNG and JPEG |
-| Compute | Ordinary laptop, CPU |
-| Hosting | Local FastAPI service with browser interface |
-| Paid services | None required |
-| Detection | Email, phone and selected ID patterns first |
-| Review | User-controlled confirmation and correction |
-| Redaction | PDF content removal and image pixel overwrite |
-| Export checks | Re-extraction, rendered-page OCR and supported metadata/attachment checks |
-| Input safety | File/page-size limits; reject encrypted and unsupported files |
-| Privacy | Synthetic test data; no plaintext personal-data logs |
+> Good afternoon, respected judges. We are Team Kalavidharu from Malnad College of Engineering, and our project is **ShareShield – Intelligent Sensitive Data Detection and Redaction System**.
+>
+> When people share certificates, resumes, financial sheets or scanned forms, they may accidentally expose personal information. Even a black rectangle over a PDF can leave the original text accessible.
+>
+> We propose a web application where users can upload multiple files, including PDFs, documents, spreadsheets, presentations and images. Our target is to detect information in English, Kannada and Hindi, including printed scans and, where recognition is reliable, handwritten content.
+>
+> ShareShield prioritizes higher-risk information such as identification numbers, financial details and credentials. The user reviews the suggestions, approves redaction, and receives a newly saved file.
+>
+> Our key differentiator is what happens **after** redaction: we reopen the exported file and independently check whether sensitive content is still exposed. If a check fails, the system reports uncertainty instead of claiming the file is safe.
+>
+> We will prioritize a reliable PDF/image demonstration, then expand file and language coverage, and deploy the web interface through Cloudflare. **Our goal is not to promise perfect protection, but to make privacy checks more transparent and verifiable. Thank you.**
 
-This scope is intentional. DOCX, regional-language OCR, batch processing and broad document-format support are **future work**, not MVP commitments.
+## 24-hour team execution plan
 
-## Planned demo
+The times below follow the **Tech Shodha event timeline** shared by the team. Roles are **suggested assignments** and can be adjusted to members' strengths.
 
-The presentation uses a **fictional certificate containing a student ID**. The planned demonstration follows this sequence:
+### Suggested ownership
 
-```mermaid
-flowchart LR
-    A["Load fictional certificate"] --> B["Find ID candidate"]
-    B --> C["User confirms removal"]
-    C --> D["Export redacted copy"]
-    D --> E["Independently recheck"]
-    E --> F["Show findings and next action"]
-```
+| Member | Primary responsibility | Deliverable |
+| --- | --- | --- |
+| **Krutharth P Gowda** — Lead | React UI, workflow integration, demos and presentations | Upload screen, prioritized findings UI, coherent judges' demo |
+| **M Jayanth** | Python API, parsers and output redaction | Working PDF/image pipeline; additional formats if time |
+| **Manoj K R** | Printed multilingual OCR, candidate detection and risk rules | English detection first; Kannada/Hindi printed OCR; confidence handling |
+| **Nikhil D Raj** | Independent verification, QA and Cloudflare deployment | Scoped result report, synthetic test fixtures, hosted demo and fallback |
 
-**Demo checklist**
+### Event-aligned milestones
 
-- [ ] Prepare an English PDF with a fictional student ID
-- [ ] Prepare a scanned/image sample with fictional text
-- [ ] Demonstrate candidate detection and user confirmation
-- [ ] Show that the original file remains unchanged
-- [ ] Reopen the output and show actual text/OCR checks
-- [ ] Demonstrate a **FLAG** or **UNVERIFIED** outcome honestly
-- [ ] Explain the limits of a scoped-clear result
+| Date / event | Target | Evidence judges can see |
+| --- | --- | --- |
+| **30 Oct · 8:30 AM Registration** | Team and devices ready | Project brief and source repo |
+| **9:30 AM Inauguration** | Review official rules, including prior-code eligibility | Confirmed scope and submission conditions |
+| **11:00 AM Design Phase** | Define architecture and interfaces | README diagrams, component contracts |
+| **12:00 PM Judgement Round 1** | Explain problem, innovation and feasibility | Pitch + planned workflow |
+| **1:00 PM Lunch** | Freeze P0 requirements and team responsibilities | Clear tasks and minimal demo dataset |
+| **5:00 PM High Tea** | P0 integration checkpoint | File upload, candidate findings and risk UI |
+| **7:00 PM Judgement Round 2** | Show a working vertical slice | At least one real upload → detect → review → redact flow |
+| **8:30 PM Dinner** | Resolve integration gaps, begin deployment | End-to-end file handoff |
+| **31 Oct · 12:00 AM Midnight Tea** | Add output verification and test failure cases | A FLAG/UNVERIFIED demonstration |
+| **8:00 AM Breakfast** | Code freeze, backup and rehearsal | Stable hosted + local backup demo |
+| **11:00 AM Final Judgement** | Demonstrate verified redaction honestly | Working flow, scoped report and known limitations |
+| **1:00 PM Lunch; 3:00 PM Valedictory** | Presentation and wrap-up | Final submission materials |
 
-These are **planned steps**, not claims that the demonstration has already been completed.
+**Build rule:** Any unfinished P1/P2 format, language or handwriting capability must appear as **planned / limited / unverified**, never as successfully secured. Cloudflare frontend and Python backend should be integrated early enough to avoid a final-hour deployment surprise.
 
-## Validation plan
+## Demo and acceptance checklist
 
-Build synthetic files with known ground truth: searchable PDFs, scans, image samples, overlays, metadata and attachment cases. Compare the baseline against the verification-gated workflow on **paired artifacts**.
-
-| Measure | Question |
-| --- | --- |
-| **Precision** | How many flagged detections or leaks were genuine? |
-| **Recall** | How much of the known sensitive content was found? |
-| **Residual leaks caught** | How many exposures did the extra gate identify? |
-| **Undetected leak rate** | How often did sensitive content survive without being flagged? |
-| **False alarms** | How often did the gate incorrectly warn? |
-| **Added processing time** | What latency did independent verification introduce? |
-
-Ground-truth inspection should be separate from the main pipeline. **No benchmark scores, measured improvements or successful experiments are claimed in this README.**
-
-## Future scope
-
-1. **Improve scan quality:** Handle noisy scans and complex page layouts.
-2. **Regional languages:** Add Kannada OCR and evaluate language-specific recognizers.
-3. **More formats and scale:** Extend to DOCX, batch jobs and reusable sharing profiles.
-4. **Stronger verification:** Test adversarial PDFs and expand structural sanitization checks.
+- [ ] Upload at least **two synthetic files** in one session; list a result for each.
+- [ ] Show a searchable PDF with a **fictional ID** and an image containing printed text.
+- [ ] Detect at least one high-risk field and place it at the top of the review list.
+- [ ] Let the user accept, reject or manually correct a suggested region.
+- [ ] Export a **new** file; preserve the original.
+- [ ] Reopen the **saved output**; detect and **FLAG** a synthetic residual-leak case.
+- [ ] Mark any unsupported/low-confidence case **UNVERIFIED**.
+- [ ] Demonstrate the working English flow, then show only genuinely working Kannada/Hindi or handwriting examples.
+- [ ] Test formats separately; explicitly explain notes, hidden sheets, formulas and embedded-object limitations.
+- [ ] Verify the deployment URL from another device; retain a working localhost fallback.
+- [ ] Keep the live demo limited to fictional/non-sensitive data.
 
 ## Limitations and privacy
 
-ShareShield is a **proposed student cybersecurity project**, not an anonymity guarantee, certified redaction product or permission to share sensitive records without review.
+**This is an educational hackathon proposal, not a certified privacy product.** Handwriting in regional scripts is challenging, sensitive text can be missed by OCR/recognition, and Office files can contain hidden structures. PDF glyph positions, steganography, uninspected attachments and contextual re-identification are not comprehensively addressed by the proposed MVP. Even separate checks can share common blind spots.
 
-- **Detection gaps:** OCR may miss faint text or complex layouts; pattern recognizers may miss unfamiliar formats and contextual identifiers.
-- **Verification gaps:** Shared OCR/parser/model weaknesses can evade both detection and rechecking. Glyph-position inference, steganography, arbitrary embedded structures and contextual re-identification are outside the MVP assurance.
-- **Fail cautiously:** Timeouts, low-confidence OCR, skipped checks, unsupported structures and errors must remain **uncertain**, not silently become a clear result.
-- **Privacy by design:** Use fictional or explicitly authorized examples; never commit real identities, private documents, tokens or plaintext sensitive-data logs.
-- **No automatic sharing:** The final decision remains with the user, informed by the report and its limitations.
+**Fail cautiously:** reject unsupported/encrypted input, impose file/page/time limits, avoid logging plaintext personal information, use only authorized or fictional files, and keep incomplete outputs marked **UNVERIFIED**. A public Cloudflare/Render processing service receives uploaded documents on its server; do not present this as fully on-device or confidential-by-default.
 
 ## Team and event
 
-**Project title:** ShareShield – Intelligent Sensitive Data Detection and Redaction System
+**ShareShield – Intelligent Sensitive Data Detection and Redaction System**
 
-**Team Kalavidharu** · **Malnad College of Engineering**
+**Team Kalavidharu · Malnad College of Engineering**
 
-| Team member | Role |
+| Member | Role |
 | --- | --- |
-| **Krutharth P Gowda** | Team Leader |
-| **M Jayanth** | Team Member |
-| **Manoj K R** | Team Member |
-| **Nikhil D Raj** | Team Member |
+| Krutharth P Gowda | Team Leader |
+| M Jayanth | Team Member |
+| Manoj K R | Team Member |
+| Nikhil D Raj | Team Member |
 
-**Event:** Tech Shodha 2026, a 24-hour technical hackathon organized by the **ECE Department, Vidyavardhaka College of Engineering (VVCE), Mysuru**.
-
-**Domain:** Cybersecurity, with document processing, OCR, NLP and privacy engineering.
+**Tech Shodha 2026 · 30–31 October 2026**  
+Organized by the **ECE Department, Vidyavardhaka College of Engineering (VVCE), Mysuru**.
 
 ## References
-
-Background references listed in the team's Tech Shodha presentation (links are provided for technical context, not as proof of implementation):
 
 1. [Adobe — Redact sensitive content in Acrobat Pro](https://helpx.adobe.com/in/acrobat/desktop/protect-documents/redact-pdfs/redact.html)
 2. [Adobe — Sanitize PDFs in Acrobat Pro](https://helpx.adobe.com/acrobat/desktop/protect-documents/redact-pdfs/sanitize.html)
 3. [Microsoft Presidio documentation](https://presidio.dataprivacystack.org/)
-4. [PyMuPDF — Page redaction API](https://pymupdf.readthedocs.io/en/latest/page.html)
-5. [PyMuPDF — Document saving API](https://pymupdf.readthedocs.io/en/latest/document.html)
-6. [Tesseract — Improving OCR quality](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
-7. [Bland, Iyer & Levchenko (2023) — *Story Beyond the Eye: Glyph Positions Break PDF Text Redaction*](https://doi.org/10.56553/popets-2023-0069)
-8. [Adhatarao & Lauradoux (2021) — *Exploitation and Sanitization of Hidden Data in PDF Files*](https://arxiv.org/abs/2103.02707)
+4. [PyMuPDF — Page redaction](https://pymupdf.readthedocs.io/en/latest/page.html)
+5. [PyMuPDF — Document saving](https://pymupdf.readthedocs.io/en/latest/document.html)
+6. [Tesseract — OCR output quality](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
+7. [Bland, Iyer & Levchenko (2023) — Glyph positions and PDF text redaction](https://doi.org/10.56553/popets-2023-0069)
+8. [Adhatarao & Lauradoux (2021) — Hidden PDF data and sanitization](https://arxiv.org/abs/2103.02707)
+9. [Cloudflare Pages — React deployment](https://developers.cloudflare.com/pages/framework-guides/deploy-a-react-site/)
+10. [Cloudflare Containers — Platform pricing](https://developers.cloudflare.com/containers/platform/pricing/)
 
 ---
 
 <div align="center">
 
-**ShareShield · Detect. Redact. Verify. Then share.**
+**ShareShield · Detect. Prioritize. Review. Redact. Verify. Then share.**
 
-*Tech Shodha 2026 · Team Kalavidharu · Hackathon workstream started 30 October 2026*
+*Team Kalavidharu · Tech Shodha 2026 · Hackathon documentation workstream*
 
 </div>
