@@ -1,167 +1,334 @@
 <div align="center">
 
 # 🛡️ ShareShield
+
 ### Intelligent Sensitive Data Detection and Redaction System
 
-**Detect. Redact. Verify. Then share.**
+**Detect · Review · Redact · Verify · Share**
 
-**Tech Shodha 2026 · 24-Hour Technical Hackathon · Cybersecurity**
+**Tech Shodha 2026** · 24-Hour Technical Hackathon · Cybersecurity
+
+**Team Kalavidharu** · Malnad College of Engineering
 
 </div>
 
 ---
 
-## About the Project
+> [!IMPORTANT]
+> **Project status: Proposed.** This hackathon repository currently contains the README only—no application or backend code. The diagrams below describe the **planned MVP and evaluation**, not a completed or independently validated system. Interface examples and result states are illustrative.
 
-**ShareShield** is a proposed web-based privacy tool that helps people check documents **before sharing them**. It aims to detect sensitive data, let users decide what to remove, apply actual redaction, and then **reopen the exported file to check for remaining exposure**.
+## Contents
 
-This repository currently contains **project documentation only**. The architecture, technology stack and evaluation below describe the **proposed hackathon MVP**, not features demonstrated by code in this repository.
+- [The problem](#the-problem)
+- [Our solution](#our-solution)
+- [End-to-end workflow](#end-to-end-workflow)
+- [System architecture](#system-architecture)
+- [Detection and user review](#detection-and-user-review)
+- [Export verification workflow](#export-verification-workflow)
+- [Why the verification gate matters](#why-the-verification-gate-matters)
+- [MVP scope and technology](#mvp-scope-and-technology)
+- [Planned demo](#planned-demo)
+- [Validation plan](#validation-plan)
+- [Future scope](#future-scope)
+- [Limitations and privacy](#limitations-and-privacy)
+- [Team and event](#team-and-event)
+- [References](#references)
 
-## The Problem
+## The problem
 
-A document can **look** protected while still exposing private details. For example, a student may cover an ID number with a black rectangle before exporting a certificate as a PDF. The original number might remain in a searchable or copyable text layer.
+**A document can look protected and still expose an ID.**
 
-Similar exposure can occur through metadata, attachments or other content that a visible mask does not remove.
-
-> **Visual masking ≠ confirmed data removal.**
-
-**Who needs this?** Students, job applicants and offices sharing certificates, applications, forms and other personal records.
-
-## Our Proposed Solution
-
-A reviewable workflow that produces a new candidate file and checks it after export:
+Imagine a student who adds a black rectangle over an identification number on a PDF certificate. It appears hidden, but the original text can sometimes still be searched, selected, or copied from the exported PDF. Other sensitive content may remain in metadata or attachments.
 
 ```text
-Upload PDF / Image
-        ↓
-Detect sensitive fields
-        ↓
-User reviews and selects what to hide
-        ↓
-Apply actual redaction to a new copy
-        ↓
-Reopen the exported file and verify
-        ↓
-Report: share if checks pass, or return for review
+What the student sees:             What a text extractor might still find:
+
+  CERTIFICATE / APPLICATION          "Student ID: 24CS00091"
+  Student: Maya Rao
+  Student ID: ████████████            A visual cover is not data removal.
 ```
 
-### Four stages
+*Fictional example used for explanation.*
 
-| Stage | What happens |
-| --- | --- |
-| **1. Find** | Use patterns, Presidio and OCR to locate candidate sensitive details. |
-| **2. Decide** | Let the user inspect and keep or remove each selected item. |
-| **3. Remove** | Apply PDF content redactions or overwrite sensitive image pixels. |
-| **4. Re-check** | Inspect the **saved output**, not just the screen preview, and generate a report. |
+This matters to students, job applicants, and offices sharing certificates, forms, and personal records.
 
-## Proposed MVP Scope
+**Core principle: Visual masking ≠ confirmed data removal.**
 
-- **Inputs:** English PDFs, PNG and JPEG images.
-- **Detection:** Email addresses, phone numbers and selected ID patterns.
-- **Interaction:** A simple review interface and user-confirmed redaction.
-- **Output:** A separately saved file with an understandable verification report.
-- **Target:** Software that can be built and demonstrated on an ordinary laptop.
+## Our solution
 
-Unrecognized content, incomplete checks or potential residual sensitive data should return to review rather than being silently treated as safe.
+ShareShield proposes a **reviewable document-privacy workflow** that helps a user find sensitive information, choose what to remove, redact it in a **new file**, and check the **actual saved output** before sharing.
 
-## How It Works — Technical Design
+Rather than hiding everything automatically, the system presents *candidate* detections. The user decides what needs removal; uncertain or failed verification returns the file to review.
+
+### The four core stages
+
+| Stage | Planned action | Outcome |
+| --- | --- | --- |
+| **01 · Find** | Extract PDF text or run OCR on scans/images; use Presidio and patterns to detect candidate fields | Suggested sensitive regions |
+| **02 · Decide** | Show findings in context and let users keep or select each one | User-approved redaction selection |
+| **03 · Remove** | Apply true PDF redaction or overwrite image pixels; save a separate candidate file | New redacted output |
+| **04 · Re-check** | Reopen saved output, re-extract text, render/OCR and check supported file structures | Scoped verification report |
+
+## End-to-end workflow
+
+This is the **user-facing journey** proposed for the hackathon MVP.
+
+```mermaid
+flowchart TD
+    A["Choose a PDF, PNG or JPEG"] --> B{"File supported and within limits?"}
+    B -->|No| X["Reject file and explain why"]
+    B -->|Yes| C["Extract text or perform OCR"]
+    C --> D["Detect candidate sensitive data"]
+    D --> E["Show findings to user"]
+    E --> F["User keeps or selects each finding"]
+    F --> G["Apply redaction to a new copy"]
+    G --> H["Save and reopen exported file"]
+    H --> I["Run independent export checks"]
+    I --> J{"Verification result"}
+    J -->|Residual exposure| K["FLAG: return to review"]
+    J -->|Failed, skipped or uncertain| L["UNVERIFIED: do not claim clear"]
+    J -->|Completed scoped checks clear| M["Show scoped report for final user review"]
+    K --> E
+    L --> E
+    M --> N["User decides whether to share"]
+```
+
+A *scoped clear* outcome means **the completed checks found no selected exposure**. It does **not** establish that every hidden or identifying detail has been removed.
+
+## System architecture
+
+The MVP is planned as a **CPU-friendly, locally run web application**, using no paid APIs. A React interface communicates with a local FastAPI service that coordinates detection, redaction, and verification.
+
+```mermaid
+flowchart TB
+    U["User in browser"] --> UI["React review interface"]
+    UI <--> API["FastAPI local service"]
+
+    subgraph Processing["Document processing"]
+        EX["Text extraction / PDF parsing"]
+        OCR["Tesseract OCR"]
+        DET["Presidio + pattern matching"]
+    end
+
+    API --> EX
+    API --> OCR
+    EX --> DET
+    OCR --> DET
+    DET --> API
+
+    API --> RED["PyMuPDF / image pixel redaction"]
+    RED --> SAVE["New saved output"]
+
+    subgraph Verification["Post-export checks"]
+        TEXT["Fresh text extraction: pypdf / pdfminer"]
+        VIS["Render pages + OCR"]
+        STRUCT["Inspect metadata and attachments"]
+    end
+
+    SAVE --> TEXT
+    SAVE --> VIS
+    SAVE --> STRUCT
+    TEXT --> REPORT["Scoped verification report"]
+    VIS --> REPORT
+    STRUCT --> REPORT
+    REPORT --> API
+```
+
+### Planned responsibilities
+
+| Component | Technology | Role |
+| --- | --- | --- |
+| User interface | React | File upload, finding selection, review, report |
+| Service | Python + FastAPI | Validate files and orchestrate workflow |
+| Candidate detection | Microsoft Presidio + patterns | Identify selected text-based personal data |
+| OCR | Tesseract | Read text in scans and images |
+| Redaction | PyMuPDF + image pixel editing | Remove selected PDF content or image pixels |
+| Export verification | pypdf / pdfminer + Tesseract | Inspect the **saved bytes**, including rendered output |
+| File hygiene | PDF rewrite and supported structure checks | Remove and check supported metadata/attachments |
+
+**Independence matters:** verification should reread the saved export through a separate parser where practical, not simply trust the initial detection result or original preview. OCR and detector blind spots can still be shared between the two stages.
+
+## Detection and user review
+
+The proposed initial detection scope is **email addresses, phone numbers, and selected ID patterns** in English PDFs and images. OCR handles scanned or image-based text when confidence is sufficient.
+
+```mermaid
+flowchart TD
+    A["Extracted or OCR text"] --> B["Presidio and pattern checks"]
+    B --> C["Candidate fields with context"]
+    C --> D{"User's decision"}
+    D -->|Remove| E["Add to redaction selection"]
+    D -->|Keep| F["Leave unchanged"]
+    D -->|Missed or uncertain| G["Review and manually identify region"]
+    E --> H["Confirmed removal plan"]
+    F --> H
+    G --> H
+    H --> I["Perform file-format-specific redaction"]
+```
+
+The user keeps control. An automatic detection is **a suggestion**, not proof that all personal data has been found. Low OCR confidence should be treated as **uncertain**, never automatically *clear*.
+
+## Export verification workflow
+
+This is the main engineering focus of ShareShield. A new file is not considered checked just because the on-screen result looks correct.
+
+```mermaid
+flowchart TD
+    A["Redacted candidate file saved"] --> B["Reopen saved bytes"]
+    B --> C["Re-extract PDF text"]
+    B --> D["Render pages and run OCR"]
+    B --> E["Inspect supported metadata / attachments"]
+    C --> F["Compare against selected values + rescan"]
+    D --> F
+    E --> F
+    F --> G{"What did the checks find?"}
+    G -->|Selected exposure remains| H["FLAG"]
+    G -->|Check failed, skipped or inconclusive| I["UNVERIFIED"]
+    G -->|No exposure in completed checks| J["SCOPED CLEAR"]
+    H --> K["Return to user review"]
+    I --> K
+    J --> L["Show report and limits"]
+    L --> M["Final user review before share"]
+```
+
+### How to read a report
+
+| Illustrative result | Interpretation | Planned action |
+| --- | --- | --- |
+| **FLAG** | A selected sensitive value still appears in checked output | Return for correction; pause sharing |
+| **UNVERIFIED** | A required check failed, was skipped, timed out or is unreliable | Do **not** claim the file is safe |
+| **Scoped clear** | No selected exposure found by the checks actually completed | Present evidence and limitations for user review |
+
+For PDFs, the proposed MVP includes checking that selected content is removed, metadata/attachments are handled, and a **full rewritten save** is performed with appropriate garbage collection. Encrypted or unsupported inputs are rejected rather than silently passed through.
+
+## Why the verification gate matters
+
+Tools such as Adobe Acrobat already provide PDF redaction and sanitization. Presidio already performs sensitive-data detection. ShareShield **does not claim to invent those capabilities**.
+
+Instead, it asks a testable question:
+
+> **Can a separate post-export verification gate reduce undetected leaks in our defined document workflow?**
+
+### Proposed paired experiment
 
 ```mermaid
 flowchart LR
-    A["PDF / Image"] --> B["Detect: patterns + Presidio + Tesseract"]
-    B --> C["User Review"]
-    C --> D["Redact: PyMuPDF / image pixel editing"]
-    D --> E["Saved Candidate File"]
-    E --> F["Independent Export Verification"]
-    F --> G{"Exposure or uncertain checks?"}
-    G -->|Yes| C
-    G -->|No in completed checks| H["Scoped report / user decision"]
+    I["Same synthetic inputs"] --> A["Same detector"]
+    A --> R["Same user review"]
+    R --> D["Same redactor and sanitization"]
+    D --> E["Export"]
+    E --> B["Baseline: no additional gate"]
+    E --> S["ShareShield: re-open and verify"]
+    S --> T{"Check outcome"}
+    T -->|Clear within scope| P["Report for review"]
+    T -->|Leak / uncertainty| F["Flag and return"]
 ```
 
-**Proposed technology stack**
+The **only experimental change** should be the added export-verification gate. The baseline must still use proper redaction, sanitization, and user review; deliberately weak black-box overlays belong in a **separate stress-test set**, not as an unfair primary baseline.
 
-| Layer | Tools | Purpose |
-| --- | --- | --- |
-| Frontend | React | Upload and guided review |
-| Backend | FastAPI / Python | Coordinate document processing |
-| Detection | Microsoft Presidio, patterns | Find candidate sensitive information |
-| OCR | Tesseract | Read scans and image text |
-| Redaction | PyMuPDF, image pixel editing | Remove selected content |
-| Verification | pypdf / pdfminer and Tesseract | Independently inspect the exported file |
+## MVP scope and technology
 
-The verification stage is designed to re-extract text, OCR rendered pages, and check supported metadata and attachments. **Skipped or failed checks must be disclosed.** A clean result only applies to the specific checks actually completed.
+The team has defined a deliberately small, testable hackathon target.
 
-## What Makes ShareShield Worth Testing?
+| Area | Proposed MVP |
+| --- | --- |
+| Formats | English PDFs, PNG and JPEG |
+| Compute | Ordinary laptop, CPU |
+| Hosting | Local FastAPI service with browser interface |
+| Paid services | None required |
+| Detection | Email, phone and selected ID patterns first |
+| Review | User-controlled confirmation and correction |
+| Redaction | PDF content removal and image pixel overwrite |
+| Export checks | Re-extraction, rendered-page OCR and supported metadata/attachment checks |
+| Input safety | File/page-size limits; reject encrypted and unsupported files |
+| Privacy | Synthetic test data; no plaintext personal-data logs |
 
-Existing tools already provide PII detection, redaction and document sanitization. **Our research question is narrower:**
+This scope is intentional. DOCX, regional-language OCR, batch processing and broad document-format support are **future work**, not MVP commitments.
 
-> Can a separate, post-export verification gate reduce undetected sensitive-information leaks in a defined document workflow?
+## Planned demo
 
-The proposed contribution is to **integrate and measure** that extra verification step, not to claim that OCR, redaction or PDF sanitization are new inventions.
+The presentation uses a **fictional certificate containing a student ID**. The planned demonstration follows this sequence:
 
-### Planned comparison
+```mermaid
+flowchart LR
+    A["Load fictional certificate"] --> B["Find ID candidate"]
+    B --> C["User confirms removal"]
+    C --> D["Export redacted copy"]
+    D --> E["Independently recheck"]
+    E --> F["Show findings and next action"]
+```
 
-| Same setup in both workflows | Baseline | ShareShield |
-| --- | --- | --- |
-| Detect candidate fields | ✓ | ✓ |
-| User review | ✓ | ✓ |
-| Redact | ✓ | ✓ |
-| Export | ✓ | ✓ |
-| **Check the saved export** | — | ✓ |
-| Return to review on suspected leakage | — | ✓ |
+**Demo checklist**
 
-Both workflows would use the **same test inputs, detector, review choices and redactor**. Only the verification gate changes.
+- [ ] Prepare an English PDF with a fictional student ID
+- [ ] Prepare a scanned/image sample with fictional text
+- [ ] Demonstrate candidate detection and user confirmation
+- [ ] Show that the original file remains unchanged
+- [ ] Reopen the output and show actual text/OCR checks
+- [ ] Demonstrate a **FLAG** or **UNVERIFIED** outcome honestly
+- [ ] Explain the limits of a scoped-clear result
 
-### Evaluation plan
+These are **planned steps**, not claims that the demonstration has already been completed.
 
-Use synthetic ground-truth examples across searchable PDFs, scans and images, including intentionally tricky overlay, metadata and attachment cases. Measure:
+## Validation plan
 
-- Detection precision and recall.
-- Residual leaks found by verification.
-- Undetected leak rate.
-- False alarms.
-- Added processing time.
+Build synthetic files with known ground truth: searchable PDFs, scans, image samples, overlays, metadata and attachment cases. Compare the baseline against the verification-gated workflow on **paired artifacts**.
 
-**No experimental results or security guarantees are claimed at this stage.**
+| Measure | Question |
+| --- | --- |
+| **Precision** | How many flagged detections or leaks were genuine? |
+| **Recall** | How much of the known sensitive content was found? |
+| **Residual leaks caught** | How many exposures did the extra gate identify? |
+| **Undetected leak rate** | How often did sensitive content survive without being flagged? |
+| **False alarms** | How often did the gate incorrectly warn? |
+| **Added processing time** | What latency did independent verification introduce? |
 
-## Example Demo Scenario
+Ground-truth inspection should be separate from the main pipeline. **No benchmark scores, measured improvements or successful experiments are claimed in this README.**
 
-A fictional student certificate contains an ID number.
+## Future scope
 
-1. Upload the file.
-2. Detect the ID candidate and show its context.
-3. Have the user confirm that the number should be removed.
-4. Save a redacted copy.
-5. Reopen that copy and independently inspect extractable text, the rendered output and applicable file structures.
-6. Display findings; if selected information remains or a required check is incomplete, direct the user back to review.
+1. **Improve scan quality:** Handle noisy scans and complex page layouts.
+2. **Regional languages:** Add Kannada OCR and evaluate language-specific recognizers.
+3. **More formats and scale:** Extend to DOCX, batch jobs and reusable sharing profiles.
+4. **Stronger verification:** Test adversarial PDFs and expand structural sanitization checks.
 
-Any names or identification numbers used for the demo must be entirely fictional.
+## Limitations and privacy
 
-## Future Scope
+ShareShield is a **proposed student cybersecurity project**, not an anonymity guarantee, certified redaction product or permission to share sensitive records without review.
 
-1. **Better scan quality:** Handle noisy scans and complicated layouts.
-2. **Regional language support:** Add Kannada OCR and evaluate language-specific detection.
-3. **More formats and scale:** Explore DOCX, batch processing and reusable sharing profiles.
-4. **Stronger verification:** Test adversarial PDFs and more comprehensive structural sanitization.
+- **Detection gaps:** OCR may miss faint text or complex layouts; pattern recognizers may miss unfamiliar formats and contextual identifiers.
+- **Verification gaps:** Shared OCR/parser/model weaknesses can evade both detection and rechecking. Glyph-position inference, steganography, arbitrary embedded structures and contextual re-identification are outside the MVP assurance.
+- **Fail cautiously:** Timeouts, low-confidence OCR, skipped checks, unsupported structures and errors must remain **uncertain**, not silently become a clear result.
+- **Privacy by design:** Use fictional or explicitly authorized examples; never commit real identities, private documents, tokens or plaintext sensitive-data logs.
+- **No automatic sharing:** The final decision remains with the user, informed by the report and its limitations.
 
-## Limitations and Responsible Use
+## Team and event
 
-This is a student hackathon proposal, **not a certified privacy or security product**. Detection can miss information, PDF internals can be complex, and a completed subset of checks cannot prove that all sensitive content is gone.
+**Team Kalavidharu** · **Malnad College of Engineering**
 
-Use only synthetic or explicitly authorized documents during development and demonstrations. Never assume that simply placing a dark overlay removes the underlying data.
-
-## Team Kalavidharu
-
-**Malnad College of Engineering**
-
-| Member | Role |
+| Team member | Role |
 | --- | --- |
 | **Krutharth P Gowda** | Team Leader |
 | **M Jayanth** | Team Member |
 | **Manoj K R** | Team Member |
 | **Nikhil D Raj** | Team Member |
 
-**Event:** Tech Shodha 2026, organized by the **ECE Department, Vidyavardhaka College of Engineering, Mysuru**.
+**Event:** Tech Shodha 2026, a 24-hour technical hackathon organized by the **ECE Department, Vidyavardhaka College of Engineering (VVCE), Mysuru**.
+
+**Domain:** Cybersecurity, with document processing, OCR, NLP and privacy engineering.
+
+## References
+
+Background references listed in the team's Tech Shodha presentation (links are provided for technical context, not as proof of implementation):
+
+1. [Adobe — Redact sensitive content in Acrobat Pro](https://helpx.adobe.com/in/acrobat/desktop/protect-documents/redact-pdfs/redact.html)
+2. [Adobe — Sanitize PDFs in Acrobat Pro](https://helpx.adobe.com/acrobat/desktop/protect-documents/redact-pdfs/sanitize.html)
+3. [Microsoft Presidio documentation](https://presidio.dataprivacystack.org/)
+4. [PyMuPDF — Page redaction API](https://pymupdf.readthedocs.io/en/latest/page.html)
+5. [PyMuPDF — Document saving API](https://pymupdf.readthedocs.io/en/latest/document.html)
+6. [Tesseract — Improving OCR quality](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html)
+7. [Bland, Iyer & Levchenko (2023) — *Story Beyond the Eye: Glyph Positions Break PDF Text Redaction*](https://doi.org/10.56553/popets-2023-0069)
+8. [Adhatarao & Lauradoux (2021) — *Exploitation and Sanitization of Hidden Data in PDF Files*](https://arxiv.org/abs/2103.02707)
 
 ---
 
@@ -169,6 +336,6 @@ Use only synthetic or explicitly authorized documents during development and dem
 
 **ShareShield · Detect. Redact. Verify. Then share.**
 
-*Hackathon proposal and MVP plan · README only for now*
+*Tech Shodha 2026 · Team Kalavidharu · Documentation-only hackathon repository*
 
 </div>
