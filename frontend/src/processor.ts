@@ -6,7 +6,7 @@ import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
-import {findInkLineBoxes} from './handwriting';
+import {findInkLineBoxes,findUnrecognizedInkLines} from './handwriting';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -72,14 +72,15 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // OCR cannot classify handwriting reliably. Propose each high-contrast ink
  // line as a separate region so emails, passwords, IDs and names are not
  // silently skipped when only one label was understood.
- if(o.confidence<.7){
-   const rows=findInkLineBoxes(c);
-   if(rows.length){
-     for(const box of rows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Low-confidence OCR / possible handwriting. Manually confirm the whole line before removal.',page:n-1,boxes:[box]});
-     a.warnings.push('Page '+n+': '+rows.length+' visually detected ink-line region(s) added for review because OCR is unreliable. These are not recognized words.');
-   }
+ // Even when OCR confidently reads one line, it can miss nearby handwriting.
+ const inkRows=findInkLineBoxes(c);
+ const reviewRows=o.confidence<.7?inkRows:findUnrecognizedInkLines(inkRows,o.tokens.map(t=>t.box));
+ if(reviewRows.length){
+   for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
+   a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
    s.ocrReviewRequired=true;
  }
+ if(o.confidence<.7)s.ocrReviewRequired=true;
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
  if(![...native,...optical].some(f=>f.category.startsWith('AADHAAR'))){
@@ -145,7 +146,6 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
    for(const original of values){if(original.length>2&&val(text).includes(val(original)))recordResidual('SELECTED_VALUE_REMAINS',page,source);}
    return remaining-before;
  };
- const identityLike=s.analysis.findings.some(f=>/AADHAAR|QR_CODE|FACE|STUDENT_OR_EMPLOYEE_ID|ENROLMENT|PERSONAL_DETAILS|PERSON_NAME/.test(f.category));
  if(s.visionIncomplete){incomplete=true;warnings.push('Automatic face detection was unavailable on at least one page. Verify portraits manually before sharing.');}
  const unlocalized=selected.filter(x=>s.analysis.findings.some(f=>f.id===x&&f.boxes.length===0));
  if(unlocalized.length&&s.text===undefined){incomplete=true;warnings.push(unlocalized.length+' selected candidates had no located pixel box. Mark them manually and re-export.');
@@ -203,13 +203,13 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(qr?.length){
    for(const _ of qr)recordResidual('QR_CODE_REMAINS',n,'QR scan');
    checks.push({name:'Fresh QR scan · exported page '+n,status:'failed',detail:'QR code remains visible/decodable in the export. Redact the full QR region.'});
- }else if(identityLike){
-   incomplete=true;
-   checks.push({name:'Fresh QR scan · exported page '+n,status:'incomplete',detail:'No QR code decoded, but absence cannot be established on identity documents. Inspect and mask any QR codes manually.'});
  }else{
-   warnings.push('QR scanning found no decodable QR code on page '+n+'; this is not proof that no QR is present.');
+   // Zero decodable QR results cannot exclude damaged, small or unsupported QR
+   // regions. An export may be inspected privately, but not certified clear.
+   incomplete=true;
+   checks.push({name:'Fresh QR scan · exported page '+n,status:'incomplete',detail:qr===null?'QR detector unavailable. Inspect the exported image and mask any codes manually.':'No QR decoded; unreadable or partially damaged QR regions cannot be ruled out. Review the exported pixels manually.'});
  }
- if(o.text.trim()&&o.confidence<.6)incomplete=true;c.width=c.height=0;
+ if(!o.text.trim()||o.confidence<.6)incomplete=true;c.width=c.height=0;
  }
  checks.push({name:'Fresh OCR of exported pixels',status:ocrResiduals?'failed':incomplete?'incomplete':'passed',detail:`Tesseract ${s.analysis.language}; selected-value comparison and fresh detection on ${count} page(s). ${ocrResiduals} unresolved OCR match(es).`});
  }catch{incomplete=true;checks.push({name:'Reopen and OCR verification',status:'failed',detail:'A required verification dependency or processing step failed.'});}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
