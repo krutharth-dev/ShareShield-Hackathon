@@ -59,3 +59,16 @@ export async function findFaces(image:HTMLCanvasElement):Promise<FaceRegion[]>{
  }
  return found;
 }
+
+type ScannedCode={boundingBox:{x:number;y:number;width:number;height:number};format?:string};
+type BarcodeReader=new (settings:{formats:string[]})=>{detect:(image:HTMLCanvasElement)=>Promise<ScannedCode[]>};
+/** Returns null if the browser cannot reliably scan QR codes. Never returns decoded payloads. */
+export async function findQrCodes(image:HTMLCanvasElement):Promise<FaceRegion[]|null>{
+ const ctor=(globalThis as unknown as {BarcodeDetector?:BarcodeReader}).BarcodeDetector;
+ if(!ctor)return null;
+ try{
+   const codes=await new ctor({formats:['qr_code']}).detect(image);
+   return codes.filter(c=>c.boundingBox&&c.boundingBox.width>0&&c.boundingBox.height>0)
+      .map(c=>expand({...c.boundingBox,confidence:1},image.width,image.height));
+ }catch{return null;}
+}
