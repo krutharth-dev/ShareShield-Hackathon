@@ -55,3 +55,33 @@ export function findInkLineBoxes(canvas:HTMLCanvasElement):InkBox[]{
  mini.width=0;mini.height=0;
  return boxes.map(b=>({x:Math.floor(b.x/scale),y:Math.floor(b.y/scale),width:Math.min(canvas.width-Math.floor(b.x/scale),Math.ceil(b.width/scale)),height:Math.min(canvas.height-Math.floor(b.y/scale),Math.ceil(b.height/scale))}));
 }
+
+/**
+ * Find visually present ink rows that printed OCR has not adequately localized.
+ * OCR can return a high average confidence for one readable name while missing
+ * a password, email and student ID on other handwritten lines altogether.
+ * Horizontal word-box coverage is a heuristic, not handwriting recognition.
+ * Every returned region must be manually reviewed before a privacy claim.
+ */
+export function findUnrecognizedInkLines(inkLines:InkBox[],ocrWordBoxes:InkBox[]):InkBox[]{
+ return inkLines.filter(line=>{
+  if(line.width<=0||line.height<=0)return false;
+  const intervals:[number,number][]=[];
+  for(const word of ocrWordBoxes){
+   if(word.width<=0||word.height<=0)continue;
+   const yOverlap=Math.max(0,Math.min(line.y+line.height,word.y+word.height)-Math.max(line.y,word.y));
+   if(yOverlap<Math.min(line.height,word.height)*0.35)continue;
+   const left=Math.max(line.x,word.x),right=Math.min(line.x+line.width,word.x+word.width);
+   if(right>left)intervals.push([left,right]);
+  }
+  intervals.sort((a,b)=>a[0]-b[0]);
+  let covered=0,left=-1,right=-1;
+  for(const [a,b] of intervals){
+   if(left<0){left=a;right=b;}
+   else if(a<=right)right=Math.max(right,b);
+   else{covered+=right-left;left=a;right=b;}
+  }
+  if(left>=0)covered+=right-left;
+  return covered/line.width<0.45;
+ });
+}
