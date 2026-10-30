@@ -11,6 +11,7 @@ try{
  await page.goto(root,{waitUntil:'networkidle'});
  assert.equal(await page.getByRole('heading',{name:/A real workflow/}).count(),1,'Presentation page must describe the live demonstration');
  await page.getByRole('link',{name:'Launch guided demo'}).click();
+ await page.getByRole('region',{name:'Guided demonstration'}).waitFor({state:'visible',timeout:20000});
  assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),1,'Guided demo deep link must open tour');
  assert.equal(await page.getByRole('button',{name:'Load the demo PDF'}).count(),1,'Guided tour must offer a real synthetic sample');
  await page.getByRole('button',{name:'Close demo tour'}).click();
