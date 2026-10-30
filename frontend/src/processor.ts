@@ -108,6 +108,17 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  for(let n=1;n<=count;n++){
  let c:HTMLCanvasElement;if(pdf)c=(await render(pdf,n)).c;else{const image=await createImageBitmap(new Blob([output]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  const o=await ocr(c,worker);remaining+=detect(o.text).length+values.filter(v=>o.text.replace(/\s/g,'').toLowerCase().includes(v.replace(/\s/g,'').toLowerCase())).length;
+ // Independently scan the exported pixels for any remaining faces.
+ // A failed face-model check must never produce a cleared result.
+ try{
+   const faces=await findFaces(c);
+   remaining+=faces.length;
+   if(faces.length)warnings.push('Exported page '+n+': '+faces.length+' face region(s) may still be exposed.');
+   checks.push({name:'Fresh face detection · exported page '+n,status:faces.length?'failed':'passed',detail:faces.length?'Detected an unredacted face; repeat the redaction.':'No face candidates identified by the configured face model.'});
+ }catch{
+   incomplete=true;
+   checks.push({name:'Fresh face detection · exported page '+n,status:'incomplete',detail:'Face model was unavailable. Manual inspection of the output is mandatory.'});
+ }
  if(o.text.trim()&&o.confidence<.6)incomplete=true;c.width=c.height=0;
  }
  checks.push({name:'Fresh OCR of exported pixels',status:incomplete?'incomplete':'passed',detail:`Tesseract ${s.analysis.language}; selected-value comparison and fresh detection on ${count} page(s).`});
