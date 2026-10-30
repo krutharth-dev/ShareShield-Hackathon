@@ -39,7 +39,7 @@ export function priorityForCategory(input:string):number|null{
  if(c==='DATE_OF_BIRTH'||c==='DOB')return 11;
  if(c==='INDIAN_MOBILE'||c.startsWith('PHONE_')||c==='MOBILE_NUMBER')return 12;
  if(c==='EMAIL'||c==='EMAIL_ADDRESS')return 13;
- if(c==='PERSONAL_DETAILS_BLOCK'||c==='ADDRESS_REVIEW'||c==='KANNADA_ADDRESS_REVIEW'||c==='POSTAL_CODE_REVIEW'||c.startsWith('RESIDENTIAL_ADDRESS'))return 14;
+ if(c==='PERSONAL_DETAILS_BLOCK'||c==='ADDRESS_REVIEW'||c==='KANNADA_ADDRESS_REVIEW'||c==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW'||c==='KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW'||c==='POSTAL_CODE_REVIEW'||c.startsWith('RESIDENTIAL_ADDRESS'))return 14;
  if(c==='PERSON_NAME_REVIEW'||c==='ADDRESSEE_REVIEW'||c==='KANNADA_PARTY_IDENTITY_REVIEW'||c.startsWith('GUARDIAN_NAME'))return 15;
  if(c==='KANNADA_CASE_REFERENCE_REVIEW'||c==='LEGAL_CASE_REFERENCE'||c==='OTHER_IDENTIFIER')return 16;
  return null;
@@ -77,6 +77,10 @@ export function classifyPriority(category:string,purpose:SharingPurpose='public'
   else if(purpose==='medical'){tier='MEDIUM';reason='May be needed by an authorized healthcare recipient. Confirm the recipient and retain only necessary information.';}
   else{tier='MEDIUM';reason='Health information: review whether this recipient needs it.';}
  }
+ if(/^(KANNADA_PARTY_ADDRESS_BLOCK_REVIEW|KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW|KANNADA_PARTY_IDENTITY_REVIEW|KANNADA_ADDRESS_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW|PERSON_NAME_REVIEW|ADDRESS_REVIEW|PERSONAL_DETAILS_BLOCK|ADDRESSEE_REVIEW)$/.test(c)){
+  if(purpose==='public'){tier='HIGH';reason='Personal identity or multi-line residential address in a public document: confirm and remove the complete block.';}
+  else{tier='MEDIUM';reason='Identifying party or address details: check whether the intended recipient is authorized to receive them.';}
+ }
  if(purpose==='public'&&/^(UPI_ID|VOTER_ID|DRIVING_LICEN)/.test(c)){tier='HIGH';reason='Public sharing exposes a financial or government identifier.';}
  if(purpose==='employment'&&/^(ACADEMIC_RESULT|CERTIFICATE_NUMBER|STUDENT_)/.test(c)){reason='May support the application; disclose only what the employer requests.';}
  if(purpose==='legal'&&/CASE_REFERENCE/.test(c))reason='A case reference may be necessary for the authorized legal recipient.';
@@ -89,6 +93,7 @@ export function inferDocumentType(findings:readonly RankedFinding[]):string{
  if(findings.some(f=>/^(BLOOD_GROUP|MEDICAL_|PATIENT_ID|ALLERGY|LAB_RESULT)/.test(f.category)))return 'medical';
  if(findings.some(f=>f.category.startsWith('AADHAAR')||f.category.startsWith('PAN_')))return 'identity';
  if(findings.some(f=>/^(BANK_|IFSC|UPI_)/.test(f.category)))return 'financial';
+ if(findings.some(f=>/^(KANNADA_PARTY_|KANNADA_RESPONDENT_|KANNADA_CASE_REFERENCE_|LEGAL_CASE_REFERENCE)/.test(f.category)))return 'legal';
  if(findings.some(f=>/^(ACADEMIC_|STUDENT_)/.test(f.category)))return 'academic';return 'general';
 }
 export function requiresManualReview(f:{category:string;detection_confidence?:number}){
