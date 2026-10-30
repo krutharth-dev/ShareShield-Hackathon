@@ -23,6 +23,25 @@ export function detect(text:string):Candidate[]{
  ['POSTAL_CODE_REVIEW',/\b([1-9]\d{5})\b/g,'MEDIUM',.55,'Indian PIN-shaped sequence; context review',1],
  ];
  for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
+
+ // Address blocks in scanned government letters often start with a standalone
+ // "To" line. Select the following name/address lines together for explicit review.
+ // This is a heuristic: it must never be presented as confirmed identity extraction.
+ const lines=text.split('\n');let cursor=0;
+ for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   if(/^\s*To\s*$/i.test(line)){
+     const begin=cursor+line.length+1;let end=begin,linesAdded=0;
+     for(let j=i+1;j<Math.min(lines.length,i+12);j++){
+       const next=lines[j].trim();
+       if(!next||/^(?:signature|signed|your aadhaar|aadhaar no|vid\b|photo|government of india|भारत सरकार)/i.test(next))break;
+       if(lines[j].length>140)break;
+       end+=lines[j].length+1;linesAdded++;
+     }
+     if(linesAdded>=2&&end>begin)found.push({category:'PERSONAL_DETAILS_BLOCK',value:text.slice(begin,end).trimEnd(),start:begin,end:end-1,risk:'HIGH',detection_confidence:.64,reason:'Name/address block after addressee; verify all highlighted lines'});
+   }
+   cursor+=line.length+1;
+ }
  for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
  return found.sort((a,b)=>a.start-b.start);
 }
