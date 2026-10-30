@@ -1,56 +1,42 @@
-# ShareShield frontend
+# ShareShield — integrated frontend (30 October 2026)
 
-## Deploy as a Cloudflare Workers application
+## Current presentation/demo state
 
-This repository supports **Cloudflare Workers with Static Assets**, not only the earlier Pages Functions flow. The Worker bundles the React Vite UI and invokes the same allowlisted API gateway at `/api/*`. It forwards to a separate, real FastAPI host when `BACKEND_ORIGIN` has been configured as a runtime Worker secret.
+- **GitHub integration branch:** `integration/complete-shareshield` (PR #4). The default `main` branch does **not** contain the integrated application yet. Do not deploy `main` or merge unfinished PRs just to refresh the demo.
+- **Cloudflare Worker:** `shareshield-hackathon` using Workers Static Assets. Cloudflare reported production deployment `123d6102-8ac4-4a0b-90ac-c436ab37238c` created at **2026-10-30 11:41 UTC**. Deployed assets cannot be judged solely by a green CI result; complete browser acceptance tests before demonstrating.
+- **Application URL to verify in browser:** https://shareshield-hackathon.krutharth-dev.workers.dev/
+- **Expected no-backend health response:** `GET /health` reports `mode: browser-local`, `server_processing: false`, `demo_only: true` when no `BACKEND_ORIGIN` is configured.
+- **Backend:** Browser-local PDF/image/TXT/CSV workflow is independent of the optional Python FastAPI backend. No separate hosted Python processing service was verified. Do not claim that cloud-hosted OCR or multi-user server processing is running.
+- **CI:** Both frontend and backend/redaction GitHub Actions passed on PR #4 at commit `a8aa86a8f3a502726059088c36361fd4e3311e56`. This confirms automated checks, not live end-to-end safety.
+- **Public use:** Demonstrate with synthetic/non-sensitive test files only. Verification is scoped, not a guarantee that all private data was removed.
 
-**Workers Builds setup:** Project name `shareshield-hackathon`; repository `krutharth-dev/ShareShield-Hackathon`; root directory `frontend`; build command `npm install --no-audit --no-fund && npm run build`; deploy command `npx wrangler deploy`; preview command `npx wrangler preview`. The Wrangler `name` must match the project name exactly. Wrangler config: `frontend/wrangler.jsonc`, entrypoint: `frontend/worker/index.js`.
+## Quick smoke test before presenting
 
-**Branch warning:** `main` currently does not contain this frontend. The Worker builds configuration defaults to the repository's default branch (`main`). Set production branch to `feature/cloudflare-integration` under Settings → Build → Branch control before expecting this application to deploy, or review and merge the frontend PR after integration is ready. Do not mistake a preview build for the production deployment. Do not click Deploy assuming `main` contains the frontend.
+1. Load the URL above in a fresh browser session. Confirm the homepage and workspace open and that `/health` returns HTTP 200.
+2. Upload a **fictional** searchable PDF with a test email/phone or a printed PNG/JPEG. Confirm a masked finding appears and the document preview renders. Keep total file size ≤8 MB and PDF pages ≤5.
+3. Select a finding, export the redacted file, open the **downloaded file**, and confirm the sensitive test string is no longer extractable or visible. Check the report: `FLAG`, `UNVERIFIED` and `SCOPED_CLEAR` have distinct meanings.
+4. Intentionally leave a synthetic secret unredacted and verify that the report does **not** claim a universal clean result.
+5. Try an unsupported `.docx` file and confirm the app rejects it rather than silently claiming successful processing. Handwriting, names, addresses, QR codes and complex formatting require manual review.
 
-**Backend:** On the Worker after creation, set runtime secret `BACKEND_ORIGIN` to the *verified* new FastAPI service's HTTPS origin. Until then `/api/health` intentionally returns 503; UI may render but PII detection does not work. This is cloud processing, not on-device processing.
+If any step fails, show the verified development workflow and explain the limitation; **do not upload actual identity documents**.
 
-**Verification:** CI runs `npm run typecheck`, `npm run build`, `npm test`, and `npm run worker:check` (Wrangler dry run). A green build verifies bundling and gateway tests, not the deployed backend or actual privacy redaction.
+## Technology and deployment
 
+React 18 + Vite + TypeScript, PDF.js, pdf-lib, Tesseract.js and a Cloudflare Worker with static assets. The browser-local processor performs detection, manual-region removal and image-based PDF export; this may remove searchability, forms, links and signatures. Optional FastAPI can be deployed separately and connected through the server-side `BACKEND_ORIGIN` secret after authenticating and validating that service.
 
-React 18, TypeScript, Vite, responsive CSS. This branch provides the **API-backed UI foundation**; it does not include a processing backend.
+From the repository root:
 
-## Local development
 ```sh
 cd frontend
-npm install
-cp .env.example .env.local
-npm run dev
+npm ci
+npm run typecheck
+npm test
+npm run build
+npm run worker:check
+# only after validating the deploy target and credentials:
+npx wrangler deploy
 ```
 
-Configure `VITE_API_BASE_URL` to the backend origin (e.g. `http://localhost:8000`) or a Cloudflare Worker prefix (e.g. `/api`). The backend must permit the frontend origin in CORS for cross-origin development. Do not put secrets in `VITE_*` variables: they ship to users.
+Worker configuration: `frontend/wrangler.jsonc`; entrypoint: `frontend/worker/index.js`. Deploy from the **integration branch**, not the current `main`. Never place credentials in `VITE_*` variables.
 
-## Provisional integration contract
-Coordinate this contract with Jayanth, Manoj and Nikhil before treating it as final:
-
-- `GET /health` => `{"status":"ok"}`
-- `POST /api/v1/analyze` accepts multipart `files` repeated per file, returns `{"files":[{"file_id":"...","filename":"demo.pdf","status":"ready","findings":[{"id":"...","category":"EMAIL","risk":"MEDIUM","confidence":0.9,"preview":"***@example.org"}]}]}`. Response order must match request order and filenames exactly; duplicate filenames are allowed and must stay in input order.
-- `POST /api/v1/files/{file_id}/redact` accepts `{"finding_ids":["..."]}`; returns `{"file_id":"...","download_url":"/api/v1/files/.../download","verification":{"status":"UNVERIFIED","summary":"...", "checks":[]}}`.
-- Verification status is one of `FLAG`, `UNVERIFIED`, `SCOPED_CLEAR`. `SCOPED_CLEAR` means selected checks passed, not a guarantee of privacy.
-
-Do not return unsanitized sensitive values in error messages or finding previews. Ensure file IDs, job ownership, authorization and downloads are validated server-side. Browsers cannot protect a public unauthenticated API on their own. The UI uses URL validation for the returned download location, but the backend must implement actual authorization.
-
-**Known gaps**: no document-rendering preview/manual region editor, no batch progress polling, no authenticated session/download, no independent verification backend, no real deployed service. These require shared integration once teammate modules are ready. Upload rejection is based on extension and size as a UI convenience; server-side MIME, signature, decompression and resource validation is mandatory.
-
-## Cloudflare Pages
-Framework preset: Vite; root directory `frontend`; build command `npm install && npm run build`; build output `dist`. Set `VITE_API_BASE_URL` to the deployed API gateway origin/path in Pages production and preview environments. Configure secrets only on backend/Worker, never as Vite client environment variables. `public/_redirects` supports SPA deep links. **No deployment has been performed by this commit.**
-
-
-## Cloudflare deployment procedure (not deployed yet)
-
-1. In Cloudflare dashboard → Workers & Pages → Create → Pages → connect the GitHub `krutharth-dev/ShareShield-Hackathon` repository. Use `feature/cloudflare-integration` for preview; reserve `main` for production after PR review.
-2. Build settings: **Root directory:** `frontend`; **Build command:** `npm install --no-audit --no-fund && npm run build`; **Build output directory:** `dist`. The `functions/api/[[path]].js` route must deploy alongside the static build.
-3. In Pages project settings → Variables and Secrets, configure server-side **`BACKEND_ORIGIN`** as a secret with the verified public HTTPS origin of the actual hackathon FastAPI service. A missing variable intentionally returns HTTP 503. Do not set `VITE_API_BASE_URL` in the Pages site: same-origin /api routes are preferred.
-4. Confirm the preview URL serves a page, `/api/health` reaches the FastAPI health response, a fictional PDF upload reaches `/api/v1/analyze`, and the reviewed redaction request returns a server-authorized download.
-5. Test malicious cross-origin uploads, unknown routes, oversized files, deliberately remaining PII, and unsupported formats. Keep deployment explicitly non-production if any test fails.
-6. Rollback: use Cloudflare Pages deployments UI to roll back to a known-good deployment. Keep the previously passing commit identified in the release notes.
-
-**Do not connect the existing Render `shareshield-demo` automatically.** That service comes from `krutharth-dev/ShareShield` (the older project), not the hackathon repository, and has not been validated against these API contracts.
-
-See [INTEGRATION_CONTRACT.md](./INTEGRATION_CONTRACT.md) for the required teammate adapter and verification status semantics.
-
+For integration details see [INTEGRATION_CONTRACT.md](./INTEGRATION_CONTRACT.md), [audit](../docs/AUDIT.md), and [PR #4](https://github.com/krutharth-dev/ShareShield-Hackathon/pull/4).
