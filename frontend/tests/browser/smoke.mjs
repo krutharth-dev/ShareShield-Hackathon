@@ -15,7 +15,7 @@ try{
  await page.locator('.finding-card').first().waitFor({timeout:20000});
  const priorities=await page.locator('.finding-card .priority-label').allTextContents();
  assert.ok(priorities.length>=3,'User-defined priority labels must be visible');
- const order=priorities.map(s=>Number(s.match(/#(\\d+)/)?.[1]??99));
+ const order=priorities.map(s=>Number(s.match(/#(\d+)/)?.[1]??99));
  assert.deepEqual(order,[...order].sort((a,b)=>a-b),'Findings should appear in numerical priority order');
  assert.ok(order.includes(3)&&order.includes(10)&&order.includes(13),'Credential, student ID, email rankings must remain visible');
  console.log('PASS user-defined numbered PII review priorities');
