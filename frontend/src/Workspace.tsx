@@ -3,7 +3,7 @@ import {ShieldCheck,ArrowLeft,ArrowRight,UploadCloud,FileText,ScanLine,Download,
 import {analyze,redact,forget,clearAll,syntheticFile,type Analysis,type Output,type Manual} from './processor';
 type Entry={id:string;file:File;analysis?:Analysis;output?:Output;selected:string[];manual:Manual[];status:string;error?:string};
 export default function Workspace(){
- const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState(''),[busy,setBusy]=useState(false),[lang,setLang]=useState('eng'),[page,setPage]=useState(0),[drag,setDrag]=useState(false),[manualMode,setManualMode]=useState(false),[start,setStart]=useState<{x:number;y:number}|null>(null),[end,setEnd]=useState<{x:number;y:number}|null>(null),[notice,setNotice]=useState('');
+ const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState(''),[busy,setBusy]=useState(false),[lang,setLang]=useState('eng+hin+kan'),[page,setPage]=useState(0),[drag,setDrag]=useState(false),[manualMode,setManualMode]=useState(false),[start,setStart]=useState<{x:number;y:number}|null>(null),[end,setEnd]=useState<{x:number;y:number}|null>(null),[notice,setNotice]=useState('');
  const input=useRef<HTMLInputElement>(null);const area=useRef<HTMLDivElement>(null);const chosen=entries.find(e=>e.id===active)??entries[0];
  const update=(id:string,patch:Partial<Entry>)=>setEntries(es=>es.map(e=>e.id===id?{...e,...patch}:e));
  useEffect(()=>()=>clearAll(),[]);
