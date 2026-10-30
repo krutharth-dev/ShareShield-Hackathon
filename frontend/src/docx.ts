@@ -11,7 +11,16 @@ async function inflate(b:Uint8Array,method:number){
  if(method!==8)throw Error('DOCX compression unsupported.');
  try{
   const stream=new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const reader=stream.getReader(),parts:Uint8Array[]=[];let total=0;
+  try{
+   for(;;){
+    const {done,value}=await reader.read();if(done)break;
+    total+=value.byteLength;
+    if(total>MAX_XML){await reader.cancel();throw Error('Oversized DOCX document XML');}
+    parts.push(value);
+   }
+  }finally{reader.releaseLock()}
+  return concat(parts);
  }catch{throw Error('Cannot safely decompress DOCX in this browser. Try current Chrome or convert to PDF.')}
 }
 /** Strictly read selected part; encrypted/oversized ZIP archives are rejected. */
