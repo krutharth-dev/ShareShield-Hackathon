@@ -36,7 +36,7 @@ def _fresh(text):
  return result
 def _report(status,out,checks,warnings,findings,start,req=None):
  return {"schema_version":"1.0","status":status,"output":{"filename":out.name,"format":"pdf","size_bytes":out.stat().st_size if out.is_file() else None},
- "checks":checks,"warnings":list(dict.fromkeys(warnings)),"remaining_findings":findings,
+ "checks":checks,"warnings":list(dict.fromkeys(warnings)),"remaining_findings":[{k:v for k,v in item.items() if k in {"category","page","source","match_type"}} for item in findings],
  "redaction_metadata":req.redaction_metadata if req else {},"location_information":req.location_information if req else {},
  "verified_at":datetime.now(timezone.utc).isoformat(),"duration_ms":round((time.monotonic()-start)*1000,2),
  "scope_note":"SCOPED_CLEAR covers only completed checks; it is not a universal security guarantee."}
