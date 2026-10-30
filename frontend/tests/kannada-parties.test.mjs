@@ -72,3 +72,30 @@ test('addresses and party names have contextual risk and separate priority categ
  assert.equal(g.length,3);
  assert.ok(g.every(x=>x.tier==='HIGH'));
 });
+
+test('court document transliterated respondent label is a separate complete block',()=>{
+ const document=[
+  'ಅಪೀಲುದಾರರು:',
+  'ಶ್ರೀ ಕಲ್ಪಿತ ಹೆಸರು',
+  'ಗ್ರಾಮ ಸೂರ್ಯನಗರ',
+  'ಹಾಸನ ಜಿಲ್ಲೆ',
+  'v/s',
+  'ರೆಸ್ಪಾಂಡೆಂಟರು :',
+  'ಶ್ರೀಮತಿ ಕಲ್ಪಿತ ವ್ಯಕ್ತಿ',
+  '38 ವರ್ಷ',
+  'ಉದೇವಾರ ಗ್ರಾಮ',
+  'ಸಕಲೇಶಪುರ ತಾಲೂಕು ಹಾಸನ ಜಿಲ್ಲೆ',
+  'ಹಾಲಿವಾಸ,',
+  'ತಣೀರು ಹಳ್ಳ',
+  'ಸಿದ್ಧೇಶ್ವರ ಕಾಲೇಜು ಹತ್ತಿರ ಹಾಸನ.',
+  '',
+  'ದಂಡ ಪ್ರಕ್ರಿಯಾ ಸಂಹಿತೆ'
+ ].join('\n');
+ const hits=detect(document);
+ const blocks=hits.filter(x=>x.category==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW');
+ assert.equal(blocks.length,2);
+ assert.ok(blocks[1].value.includes('ಉದೇವಾರ ಗ್ರಾಮ'));
+ assert.ok(blocks[1].value.includes('ಸಿದ್ಧೇಶ್ವರ ಕಾಲೇಜು ಹತ್ತಿರ ಹಾಸನ.'));
+ assert.equal(blocks[1].start,document.indexOf('ರೆಸ್ಪಾಂಡೆಂಟರು'));
+ for(const hit of blocks)assert.equal(document.slice(hit.start,hit.end),hit.value);
+});
