@@ -44,6 +44,54 @@ export function detect(text:string):Candidate[]{
    }
    cursor+=line.length+1;
  }
+
+ // Kannada legal and identity documents: suggest review of party identities,
+ // addresses, and age. This is heuristic, not multilingual named-entity recognition.
+ // Offsets must remain in original JS string units for PDF/OCR box mapping.
+ const kaRole=/^\s*(?:ದೂರುದಾರ(?:ರು)?|ಫಿರ್ಯಾದಿ(?:ಯವರು|ದಾರರು)?|ಪಿರ್ಯಾದಿ|ಅರ್ಜಿದಾರ(?:ರು)?|ಅಪೀಲುದಾರ(?:ರು)?|ಆರೋಪ(?:ಿ|ಿಗಳು|ದಾರರು|ದವರು)|ಆಪಾದನಾದಾರರು|ಪ್ರತಿವಾದಿ(?:ಗಳು)?|ವಾದಿ(?:ಗಳು)?|ಪಕ್ಷಕಾರ(?:ರು)?|ಸಾಕ್ಷಿ(?:ಗಳು)?)\s*[:：.\-]?\s*/u;
+ const kaLabel=/(?:ಪೂರ್ಣ\s*)?(?:ಹೆಸರು|ತಂದೆ(?:ಯ)?\s*ಹೆಸರು|ತಾಯಿ(?:ಯ)?\s*ಹೆಸರು|ಪತಿ(?:ಯ)?\s*ಹೆಸರು|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ವಯಸ್ಸು|ಜನ್ಮ\s*ದಿನಾಂಕ|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಆಧಾರ್(?:\s*ಸಂಖ್ಯೆ)?|ಖಾತೆ(?:\s*ಸಂಖ್ಯೆ)?)\s*[:：=\-]\s*([^\r\n]{2,100})/gu;
+ const kaAddress=/^(?:\s*(?:ಮನೆ\s*ನಂ\.?|ಗ್ರಾಮ|ಹೋಬಳಿ|ತಾಲ್ಲೂಕು|ತಾಲೂಕು|ಜಿಲ್ಲೆ|ವಾಸಿ|ನಿವಾಸಿ|ಅಂಚೆ|ರಸ್ತೆ|ಬೀದಿ|ನಗರ))\s*[:：.\-]?\s*[^\r\n]{3,90}/u;
+ const kaCase=/(?:ಪ್ರಕರಣ|ದಾವೆ|ಅಪೀಲು|ಕ್ರಿಮಿನಲ್|ಮೊಕದ್ದಮೆ|ನ್ಯಾಯಾಲಯ)[^\n]{0,38}?\b(\d{1,6}\s*\/\s*\d{4})\b/gu;
+ const pushKa=(category:string,value:string,start:number,risk:Risk,confidence:number,reason:string)=>{
+   if(!value.trim()||/^\s*(?:\[REDACTED\]\s*)+$/i.test(value))return;
+   found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});
+ };
+ for(const m of text.matchAll(kaLabel)){
+   const val=m[1];pushKa('KANNADA_PERSONAL_DETAIL_REVIEW',val,m.index!+m[0].lastIndexOf(val),'HIGH',.68,'Kannada-labelled personal data; review the complete line');
+ }
+ for(const m of text.matchAll(kaCase)){
+   const val=m[1];pushKa('KANNADA_CASE_REFERENCE_REVIEW',val,m.index!+m[0].lastIndexOf(val),'MEDIUM',.6,'Kannada legal case reference; decide if disclosure is appropriate');
+ }
+ const kaLines=text.split('\n');let kaOffset=0;
+ for(let i=0;i<kaLines.length;i++){
+   const line=kaLines[i];const role=line.match(kaRole);
+   if(role){
+     const startLine=kaOffset+role[0].length;
+     const first=line.slice(role[0].length).trim();
+     if(first&&first.length<=100&&/[\u0C80-\u0CFF]/u.test(first)){
+       const ix=line.indexOf(first,role[0].length);
+       pushKa('KANNADA_PARTY_IDENTITY_REVIEW',first,kaOffset+ix,'HIGH',.7,'Named party/complainant/accused: verify before sharing');
+     }
+     // The next short lines are usually names, relationships, age and address.
+     // Stop at narrative paragraphs, another role or the versus separator.
+     let cursor=kaOffset+line.length+1,parts=0;
+     for(let j=i+1;j<Math.min(i+8,kaLines.length);j++){
+       const next=kaLines[j],trimmed=next.trim();
+       if(!trimmed||next.length>110||/^(?:v\/s|vs\.?|ವಿರುದ್ಧ|ವಿರುದ್ದ)/iu.test(trimmed)||kaRole.test(next))break;
+       if(parts>=6)break;
+       if(/[\u0C80-\u0CFF]/u.test(next)){
+         pushKa('KANNADA_PARTY_IDENTITY_REVIEW',trimmed,cursor+next.indexOf(trimmed),'HIGH',.62,'Kannada legal party details: name, family, age or address; review manually');
+         parts++;
+       }
+       cursor+=next.length+1;
+     }
+   }
+   if(kaAddress.test(line)&&/[\u0C80-\u0CFF]/u.test(line)){
+     const val=line.trim();
+     pushKa('KANNADA_ADDRESS_REVIEW',val,kaOffset+line.indexOf(val),'HIGH',.63,'Kannada locality or residential-address line');
+   }
+   kaOffset+=line.length+1;
+ }
  for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const context=text.slice(Math.max(0,m.index!-45),m.index!).toLowerCase();if(valid||/aadha[ar]*|आधार|ಆಧಾರ್/.test(context)||/aadha[ar]*|आधार|ಆಧಾರ್|uidai/i.test(text))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
  return found.sort((a,b)=>a.start-b.start);
 }
