@@ -6,3 +6,56 @@
 
 /* Privacy-preserving residual verification details */
 .residual-evidence{border:1px solid #8c6342;background:#231d1c;border-radius:6px;padding:18px 20px;margin:16px 0 20px;color:#f5d5b1}.residual-evidence>strong{font-size:12px}.residual-evidence p{font-size:11px;margin:8px 0;color:#d7b8a1}.residual-evidence ul{margin:10px 0;padding:0;list-style:none;display:grid;gap:7px}.residual-evidence li{display:flex;justify-content:space-between;gap:16px;border-top:1px solid #5a4439;padding:8px 0;font-size:11px}.residual-evidence li span{font-size:10px;color:#d2aa87}.residual-evidence small{color:#d7b8a1}
+
+/* Review priority is a deterministic user preference, separate from risk severity. */
+.priority-note{font-size:10px;line-height:1.65;color:#abc7d0;padding:10px 0;margin:0;border-bottom:1px solid #263e4a}
+.priority-note strong{color:#f0c49a;font-weight:600}
+.finding-meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.priority-label{font-size:9px;font-weight:700;letter-spacing:.01em;color:#abefe1;border:1px solid #2b7d71;background:#153c38;border-radius:4px;padding:4px 7px}
+.priority-label.review{color:#f4ce9a;border-color:#a0754c;background:#402d20}
+.priority-manual{font-size:8px;color:#f4ce9a;font-weight:600;letter-spacing:.02em}
+
+/* Discoverable priority modal and non-destructive review controls */
+.priority-trigger{display:inline-flex!important;align-items:center;gap:7px;color:#b0ffef!important;border:1px solid #3b9289!important;background:#18463e!important;padding:9px 12px!important;font-weight:650!important;font-size:11px!important;border-radius:6px!important;white-space:nowrap}
+.priority-trigger:focus-visible,.priority-dialog button:focus-visible,.priority-filter button:focus-visible{outline:3px solid #a9f0e1;outline-offset:2px}
+.priority-filter{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#d3e8ef;font-size:11px;padding:12px 0;border-bottom:1px solid #284451}
+.priority-filter button{color:#83e5d1;background:transparent;border:1px solid #3b706d;border-radius:5px;padding:7px 9px;cursor:pointer}
+.priority-backdrop{position:fixed;inset:0;z-index:1000;background:rgba(2,12,19,.82);display:flex;align-items:center;justify-content:center;padding:16px}
+.priority-dialog{width:min(720px,100%);max-height:min(90vh,880px);overflow:hidden;display:flex;flex-direction:column;color:#e0f0f4;background:#10232d;border:1px solid #416979;border-radius:13px;box-shadow:0 25px 95px #0009}
+.priority-dialog-header{display:flex;justify-content:space-between;gap:12px;padding:22px 24px 14px;border-bottom:1px solid #31525f}
+.priority-dialog-header h2{font-size:22px;line-height:1.25;margin:6px 0 9px}
+.priority-dialog-header p{margin:0;font-size:11px;line-height:1.6;color:#abc2cc}
+.priority-dialog-header .priority-document-name{font-size:10px;margin-top:10px;color:#8ce1cf;word-break:break-word}
+.priority-dialog-header>button{width:36px;height:36px;flex-shrink:0;border:1px solid #416370;background:#173743;color:#e8f5f7;border-radius:7px;display:grid;place-items:center;cursor:pointer}
+.priority-dialog-list{overflow-y:auto;overscroll-behavior:contain}
+.priority-dialog-row{display:flex;align-items:center;gap:15px;padding:11px 24px;border-bottom:1px solid #29424e}
+.priority-index{flex-shrink:0;width:36px;height:36px;display:grid;place-items:center;background:#16463f;border:1px solid #267f71;color:#aefff0;border-radius:7px;font-size:13px;font-weight:750}
+.priority-dialog-description{flex:1;min-width:0;display:grid;gap:5px}
+.priority-dialog-description strong{font-size:12px;font-weight:600}
+.priority-dialog-description small{color:#98b6c2;font-size:10px;line-height:1.5}
+.priority-dialog-row>button,.priority-dialog-footer button{font-size:10px;background:#206457;border:1px solid #408977;color:#f0fffa;border-radius:6px;padding:10px;cursor:pointer}
+.priority-dialog-row>button:disabled{background:#1c343d;border-color:#354a54;color:#7994a0;cursor:not-allowed}
+.priority-dialog-manual .priority-index{background:#49311d;border-color:#95653f;color:#ffd3a1}
+.priority-dialog-footer{padding:14px 24px 20px;display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid #31525f}
+.priority-dialog-footer p{font-size:10px;line-height:1.5;color:#aec3cd;margin:0}
+@media(max-width:520px){.priority-dialog-header{padding:16px}.priority-dialog-row{padding:11px 14px;gap:9px}.priority-dialog-row>button{padding:9px 6px}.priority-dialog-description strong{font-size:11px}.priority-dialog-header h2{font-size:17px}.priority-dialog-footer{padding:12px 14px}.priority-index{width:30px;height:30px}.priority-dialog{max-height:90dvh}}
+
+/* Always-visible navigation shortcut. This must exist before file upload and analysis. */
+.app-header-actions{display:flex;align-items:center;gap:16px;margin-left:auto;min-width:0}
+.priority-global-button{display:inline-flex;align-items:center;gap:8px;padding:11px 17px;white-space:nowrap;border-radius:7px;border:2px solid #64ebc9;background:#1b6657;color:#f6fffd;font-size:12px;font-weight:750;letter-spacing:.025em;cursor:pointer;box-shadow:0 0 0 3px #42bd9c18}
+.priority-global-button:hover{background:#267a68}
+.priority-global-button:focus-visible{outline:3px solid #e6fff8;outline-offset:3px}
+@media(max-width:520px){.app-header-actions{gap:7px}.priority-global-button{padding:8px 9px;font-size:10px;gap:5px}.priority-global-button svg{width:15px;height:15px}.app-header .back{font-size:9px}}
+
+/* Keep the review priority drawer reachable when the page is scrolled. */
+.priority-floating-button{position:fixed;left:16px;bottom:20px;z-index:800;display:flex;align-items:center;gap:9px;border:2px solid #6af9d9;background:#155e53;color:#f6fffd;padding:12px 18px;border-radius:999px;font-size:12px;font-weight:750;letter-spacing:.02em;box-shadow:0 8px 35px #0009;cursor:pointer}
+.priority-floating-button:hover{background:#23806e}
+.priority-floating-button:focus-visible{outline:3px solid white;outline-offset:3px}
+.uncertain-review-toggle{width:100%;display:flex;align-items:center;gap:7px;background:#352a20;border:1px solid #7f6846;color:#f4d3a4;text-align:left;padding:12px;margin:7px 0;border-radius:7px;font-size:10px;font-weight:650;cursor:pointer}
+.uncertain-review-toggle span{color:#c5ad92;font-weight:400}
+.uncertain-review-toggle:hover{border-color:#e1ad70}
+.uncertain-review-toggle:focus-visible{outline:3px solid #f6d6a4;outline-offset:2px}
+@media(max-width:520px){.priority-floating-button{left:10px;bottom:12px;padding:10px 12px;font-size:11px;z-index:800}}
+.priority-tier h3{padding:12px 16px;background:#edf3f1;color:#17382f;font-size:14px}.priority-dialog-description small{display:block;white-space:normal}.manual-editor{display:flex;flex-wrap:wrap;gap:8px;margin:10px;border:1px solid #becac5;padding:10px}.manual-editor label{display:grid;gap:4px;font-size:12px}.manual-editor input{width:72px;padding:7px}.guide-topics{display:flex;flex-wrap:wrap;gap:8px;padding:16px}.guide-topics button{padding:10px;border:1px solid #809c8f;border-radius:8px;text-transform:capitalize}.guide-topics [aria-pressed=true]{background:#183e32;color:white}.guide-answer{padding:20px;line-height:1.7}.workspace-controls{flex-wrap:wrap;gap:12px}.workspace-controls select{max-width:100%}.priority-dialog>p{padding:12px 20px}.app-header-actions{flex-wrap:wrap}.app-header-actions>button{padding:8px;border-radius:8px}.priority-dialog-row{align-items:start}.priority-dialog-description{min-width:0}@media(max-width:600px){.workspace-controls label{width:100%}.priority-dialog{max-width:96vw}.priority-dialog-row{grid-template-columns:40px 1fr}.priority-dialog-row>button{grid-column:2}.app-header .back{display:none}}
+.detection-focus{position:absolute;border:2px dashed #2861b5;pointer-events:none;background:rgba(40,97,181,.06)}
+.app-header-actions>button,.guide-topics button,.manual-editor button{background:#206457;color:#f0fffa;border:1px solid #408977;cursor:pointer}.manual-editor input{background:#102630;color:#eef9f6;border:1px solid #7994a0;border-radius:4px}

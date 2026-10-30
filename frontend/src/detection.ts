@@ -1,4 +1,4 @@
-export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'CONTEXT_DEPENDENT';
+export type Risk = 'CRITICAL'|'HIGH'|'MEDIUM'|'LOW'|'CONTEXT_DEPENDENT';
 export type Candidate = {category:string;value:string;start:number;end:number;risk:Risk;detection_confidence:number;reason:string};
 const D=[[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
 const P=[[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
@@ -6,6 +6,22 @@ export function validAadhaar(value:string){const s=value.replace(/\D/g,'');let c
 export function detect(text:string):Candidate[]{
  const found:Candidate[]=[];
  const patterns:[string,RegExp,Risk,number,string,number?][]=[
+ ['BLOOD_GROUP',/(?:blood\s*(?:group|type)|ರಕ್ತದ?\s*ಗುಂಪು)\s*[:=\-]?\s*((?:AB|A|B|O)\s*(?:[+−-]|positive|negative))(?![A-Za-z])/gi,'MEDIUM',.96,'Explicit blood-group label, not an academic grade',1],
+ ['RH_FACTOR',/\b(?:rh\s*(?:factor|type))\s*[:=]?\s*(positive|negative|[+−-])/gi,'MEDIUM',.96,'Explicit Rh-factor label',1],
+ ['MEDICAL_RECORD_NUMBER',/\b(?:medical\s*record\s*(?:number|no\.?|id)|MRN|hospital\s*(?:registration|reg)\s*(?:number|no\.?|id))\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit medical-record identifier label',1],
+ ['PATIENT_ID',/\bpatient\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit patient identifier label',1],
+ ['HEALTH_INSURANCE_ID',/\b(?:health\s*insurance|insurance\s*member)\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.93,'Explicit health-insurance identifier label',1],
+ ['MEDICAL_CONDITION',/(?:^|\n)\s*(?:diagnosis|diagnoses|medical\s*condition)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled diagnosis; semantic completeness is not guaranteed',1],
+ ['MEDICATION',/(?:^|\n)\s*(?:medications?|prescription|prescribed\s*medications?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled medication',1],
+ ['ALLERGY',/(?:^|\n)\s*(?:allergy|allergies)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled allergy',1],
+ ['LAB_RESULT',/(?:^|\n)\s*(?:lab(?:oratory)?\s*results?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled laboratory results',1],
+ ['MEDICAL_HISTORY',/(?:^|\n)\s*(?:medical\s*history|emergency\s*medical\s*information|disability)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled medical history or disability information',1],
+ ['ACADEMIC_RESULT',/\b(?:CGPA|GPA|marks|exam\s*result)\s*[:=]?\s*(\d{1,3}(?:\.\d{1,2})?\s*%?)/gi,'LOW',.95,'Labelled academic result',1],
+ ['ACADEMIC_GRADE',/\bgrade\s*[:=]\s*([A-F][+-]?)(?![A-Za-z])/gi,'LOW',.96,'Explicit academic grade; not blood group',1],
+ ['CERTIFICATE_NUMBER',/\bcertificate\s*(?:number|no\.?|id)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'LOW',.9,'Labelled certificate reference',1],
+ ['PASSPORT_NUMBER',/\bpassport\s*(?:number|no\.?)\s*[:#=\-]?\s*([A-Z][0-9]{7})\b/gi,'HIGH',.95,'Labelled Indian passport-shaped identifier',1],
+ ['VOTER_ID',/\b(?:voter\s*id|EPIC)\s*[:#=\-]?\s*([A-Z]{3}[0-9]{7})\b/gi,'HIGH',.95,'Labelled voter identifier',1],
+ ['DRIVING_LICENCE_NUMBER',/\b(?:driving\s*licen[cs]e|DL)\s*(?:number|no\.?)?\s*[:#=]\s*([A-Z0-9 -]{8,25})/gi,'HIGH',.88,'Labelled licence identifier; review jurisdiction format',1],
  ['EMAIL',/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'MEDIUM',.99,'Email syntax'],
  ['PAN_CANDIDATE',/\b[A-Z]{5}\d{4}[A-Z]\b/gi,'HIGH',.9,'PAN-shaped candidate; not identity validation'],
  ['INDIAN_MOBILE',/(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g,'MEDIUM',.91,'Indian mobile number pattern'],

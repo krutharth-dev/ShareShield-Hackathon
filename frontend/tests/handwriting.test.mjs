@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectInkLines} from '../src/handwriting.ts';
+import {detectInkLines,findUnrecognizedInkLines} from '../src/handwriting.ts';
 test('proposes each synthetic handwritten dark-ink line, even when OCR returns no words',()=>{
  const w=320,h=220,p=new Uint8ClampedArray(w*h*4);p.fill(255);
  for(const y of [35,80,127,178])for(let dy=0;dy<9;dy++)for(let x=25;x<240;x++){
@@ -14,4 +14,17 @@ test('proposes each synthetic handwritten dark-ink line, even when OCR returns n
 test('empty white pages do not produce fabricated handwriting findings',()=>{
  const p=new Uint8ClampedArray(200*100*4);p.fill(255);
  assert.deepEqual(detectInkLines(p,200,100),[]);
+});
+
+test('handwritten lines missing from high-confidence partial OCR are flagged',()=>{
+ const rows=[35,80,127,178].map(y=>({x:20,y,width:225,height:16}));
+ // OCR understands a name on line one but entirely misses other sensitive fields.
+ const recognized=[{x:25,y:35,width:210,height:12}];
+ const review=findUnrecognizedInkLines(rows,recognized);
+ assert.deepEqual(review.map(box=>box.y),[80,127,178]);
+});
+test('a partially recognized sensitive line still requires review',()=>{
+ const ink=[{x:20,y:35,width:225,height:16}];
+ const partial=[{x:25,y:35,width:40,height:12},{x:30,y:35,width:30,height:12}];
+ assert.equal(findUnrecognizedInkLines(ink,partial).length,1);
 });
