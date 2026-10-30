@@ -4,6 +4,7 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
+import {findFaces} from './faces';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -13,7 +14,7 @@ export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];war
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[]};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -36,7 +37,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(kind==='png'&&!(bytes[0]===137&&sig.slice(1,4)==='PNG'))throw Error('The file signature does not match PNG.');
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
- const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[]};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[],visionIncomplete:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
  if(kind==='txt'||kind==='csv'){
  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');s.text=text;a.findings=makeFindings(detect(text),[],0,s.values);a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
@@ -49,6 +50,17 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
  const o=await ocr(c,worker);const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
+ // Detect faces on rendered pixels, including photos inside scanned documents.
+ // A model-load or detector failure is reported rather than silently claiming safety.
+ try{
+   progress('Detecting faces locally · page '+n);
+   const faces=await findFaces(c);
+   for(const f of faces){a.findings.push({id:crypto.randomUUID(),category:'FACE',risk:'HIGH',detection_confidence:f.confidence,preview:'Face region',reason:'Automatic on-device face detection; inspect for missed faces',page:n-1,boxes:[{x:f.x,y:f.y,width:f.width,height:f.height}]});}
+   if(faces.length)a.warnings.push('Page '+n+': '+faces.length+' face region(s) selected automatically. Verify the full portrait is covered.');
+ }catch{
+   s.visionIncomplete=true;
+   a.warnings.push('Page '+n+': face detector could not load. No automatic face clearance; mark every portrait manually. Model files require internet on first use.');
+ }
  a.findings.push(...native,...optical.filter(f=>!native.some(x=>s.values.get(x.id)===s.values.get(f.id))));
  s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
  if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
@@ -63,9 +75,14 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const s=records.get(id);if(!s||Date.now()>s.analysis.expires)throw Error('Document session expired. Add the file again.');
  if(new Set(selected).size!==selected.length||selected.some(x=>!s.analysis.findings.some(f=>f.id===x)))throw Error('Invalid finding selection.');
  if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
- const values=selected.map(x=>s.values.get(x)!);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
+ const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
+ if(s.visionIncomplete){incomplete=true;warnings.push('Automatic face detection was unavailable on at least one page. Verify portraits manually before sharing.');}
+ const unlocalized=selected.filter(x=>s.analysis.findings.some(f=>f.id===x&&f.boxes.length===0));
+ if(unlocalized.length&&s.text===undefined){incomplete=true;warnings.push(unlocalized.length+' selected candidates had no located pixel box. Mark them manually and re-export.');
+ checks.push({name:'Selected candidate localization',status:'incomplete',detail:'Some OCR candidates could not be mapped to pixel regions; manual redaction is required.'});}
  if(s.text!==undefined){
+ if(manual.length)throw Error('Manual pixel regions apply only to images or PDFs.');
  let text=s.text;const spans=detect(text).filter(f=>values.includes(f.value)).sort((a,b)=>a.start-b.start);const merged:{start:number;end:number}[]=[];for(const f of spans){const prev=merged.at(-1);if(prev&&f.start<=prev.end)prev.end=Math.max(prev.end,f.end);else merged.push({start:f.start,end:f.end});}for(const f of merged.reverse())text=text.slice(0,f.start)+'[REDACTED]'+text.slice(f.end);
  output=new TextEncoder().encode(text);mime='text/plain;charset=utf-8';extension=s.analysis.kind;
  const reopened=new TextDecoder('utf-8',{fatal:true}).decode(output);remaining=detect(reopened).length+values.filter(v=>reopened.includes(v)).length;
