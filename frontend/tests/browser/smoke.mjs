@@ -74,9 +74,10 @@ try{
  const pdfBytes=Buffer.from(base64,'base64');
  assert.equal(pdfBytes.subarray(0,5).toString('utf8'),'%PDF-');
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
- const rebuilt=await getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true}).promise;
+ const pdfTask=getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true});
+ const rebuilt=await pdfTask.promise;
  const exportedText=(await (await rebuilt.getPage(1)).getTextContent()).items.map(item=>'str' in item?item.str:'').join('');
  assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
- await rebuilt.destroy();
+ await pdfTask.destroy();
  console.log('PASS browser PDF export blob is independently reopened without searchable text');
 }finally{await page.close();await browser.close();}
