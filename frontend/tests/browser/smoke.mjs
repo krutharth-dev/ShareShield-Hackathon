@@ -22,7 +22,7 @@ try{
  await page.locator('.finding-card').first().waitFor({timeout:20000});
  assert.equal(await page.locator('.finding-card input:checked').count(),0,'No OCR candidates must be auto-selected');
  assert.equal(await page.locator('.finding-box').count(),0,'Document should not start covered in masks');
- await page.getByRole('button',{name:'Priorities'}).click();
+ await page.locator('.findings-panel .priority-trigger').click();
  const dialog=page.getByRole('dialog',{name:'Sensitive information priorities'});
  assert.equal(await dialog.count(),1,'Priority overlay opens on demand');
  assert.equal(await dialog.locator('.priority-dialog-row').count()>=16,true,'All user-defined priorities visible');
