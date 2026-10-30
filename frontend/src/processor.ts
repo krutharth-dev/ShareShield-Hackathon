@@ -6,6 +6,7 @@ import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
+import {findInkLineBoxes} from './handwriting';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -68,6 +69,28 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
  const native=makeFindings(detect(text),tokens,n-1,s.values);const optical=makeFindings(detect(o.text),o.tokens,n-1,s.values);
+ // OCR cannot classify handwriting reliably. Propose each high-contrast ink
+ // line as a separate region so emails, passwords, IDs and names are not
+ // silently skipped when only one label was understood.
+ if(o.confidence<.7){
+   const rows=findInkLineBoxes(c);
+   if(rows.length){
+     for(const box of rows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Low-confidence OCR / possible handwriting. Manually confirm the whole line before removal.',page:n-1,boxes:[box]});
+     a.warnings.push('Page '+n+': '+rows.length+' visually detected ink-line region(s) added for review because OCR is unreliable. These are not recognized words.');
+   }
+   s.ocrReviewRequired=true;
+ }
+ // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
+ // propose the labelled number band for human confirmation.
+ if(![...native,...optical].some(f=>f.category.startsWith('AADHAAR'))){
+   const labels=[...tokens,...o.tokens].filter(t=>/aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ/i.test(t.text));
+   for(const label of labels.slice(0,3)){
+     const y=Math.max(0,label.box.y-label.box.height*.25);
+     const height=Math.min(c.height-y,Math.max(38,label.box.height*4));
+     if(height>5)a.findings.push({id:crypto.randomUUID(),category:'AADHAAR_NUMBER_REGION_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Aadhaar number area',reason:'Aadhaar label seen, but OCR did not reliably identify a number. Review and cover the full number band.',page:n-1,boxes:[{x:Math.max(0,c.width*.04),y,width:c.width*.92,height}]});
+   }
+   if(labels.length){s.ocrReviewRequired=true;a.warnings.push('Page '+n+': Aadhaar-labelled area needs visual number inspection; no verified OCR reading was available.');}
+ }
  // Detect faces on rendered pixels, including photos inside scanned documents.
  // A model-load or detector failure is reported rather than silently claiming safety.
  try{
