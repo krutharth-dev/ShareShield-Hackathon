@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const page=await browser.newPage({acceptDownloads:true});
+page.on('pageerror',error=>console.error('Browser page error:',error.message));
+page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),req.failure()?.errorText));
 try{
  await page.goto('http://127.0.0.1:4174/app',{waitUntil:'networkidle'});
  await page.locator('input[type="file"]').setInputFiles({
@@ -38,7 +40,15 @@ try{
  await page.getByRole('button',{name:/Load synthetic PDF/}).click();
  await page.getByLabel('Printed OCR language').selectOption('eng');
  await page.getByRole('button',{name:/Analyze pending files/}).click();
- await page.locator('.finding-card').first().waitFor({timeout:90000});
+ const pdfState=await Promise.race([
+   page.locator('.finding-card').first().waitFor({timeout:60000}).then(()=> 'findings'),
+   page.locator('.document-work [role="alert"]').first().waitFor({timeout:60000}).then(()=> 'error')
+ ]).catch(()=> 'timeout');
+ if(pdfState!=='findings'){
+   const status=await page.locator('.document-item small').allTextContents();
+   const errors=await page.locator('.document-work [role="alert"]').allTextContents();
+   throw Error('PDF analysis failed: '+JSON.stringify({pdfState,status,errors,processing:await page.locator('.processing').allTextContents()}));
+ }
  assert.ok(await page.locator('.preview-area img').count()>0,'Original PDF preview must render');
  await page.getByRole('button',{name:/Redact & verify export/}).click();
  await page.locator('.report').waitFor({timeout:90000});
