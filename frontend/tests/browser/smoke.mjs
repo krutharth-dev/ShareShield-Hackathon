@@ -55,16 +55,28 @@ try{
  assert.ok(await page.locator('iframe[title*="Actual exported PDF"]').count()===1,'Actual exported PDF preview required');
  const statusPdf=(await page.locator('.report-heading h2').textContent())?.trim();
  assert.ok(['FLAG','UNVERIFIED','SCOPED CLEAR'].includes(statusPdf),'Verification state must be explicit');
- page.on('dialog',dialog=>dialog.accept());
- const nextPdf=page.waitForEvent('download');
- await page.getByRole('link',{name:/Download .*file|Download scoped-checked file/}).click();
- const pdfDownload=await nextPdf;
- const pdfBytes=await readFile(await pdfDownload.path());
+ const link=page.locator('.report-heading a[download]');
+ assert.equal(await link.count(),1,'Exported PDF must have a downloadable link');
+ const exportHref=await link.getAttribute('href');
+ assert.ok(exportHref?.startsWith('blob:'),'Exported PDF must use a local blob URL');
+ // Headless Chromium PDF viewer may suppress download events for blob PDFs.
+ // Read the exact same bytes addressed by the download link, independent of
+ // the redaction overlay or original PDF source.
+ const base64=await page.evaluate(async href=>{
+   const blob=await (await fetch(href)).blob();
+   return await new Promise((resolve,reject)=>{
+     const reader=new FileReader();
+     reader.onerror=()=>reject(reader.error);
+     reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+     reader.readAsDataURL(blob);
+   });
+ },exportHref);
+ const pdfBytes=Buffer.from(base64,'base64');
  assert.equal(pdfBytes.subarray(0,5).toString('utf8'),'%PDF-');
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
  const rebuilt=await getDocument({data:new Uint8Array(pdfBytes),useSystemFonts:true}).promise;
  const exportedText=(await (await rebuilt.getPage(1)).getTextContent()).items.map(item=>'str' in item?item.str:'').join('');
  assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
  await rebuilt.destroy();
- console.log('PASS browser PDF download is reopened and has no searchable text layer');
+ console.log('PASS browser PDF export blob is independently reopened without searchable text');
 }finally{await page.close();await browser.close();}
