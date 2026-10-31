@@ -11,6 +11,18 @@ try{
  await page.goto(root,{waitUntil:'networkidle'});
  assert.equal(await page.getByRole('heading',{name:/A real workflow/}).count(),1,'Presentation page must describe the live demonstration');
  await page.getByRole('link',{name:'Launch guided demo'}).click();
+ assert.equal(await page.getByLabel('Printed OCR language').inputValue(),'eng+kan',
+  'The workspace must default to English + Kannada for mixed-language documents');
+ for(const code of ['eng','kan']){
+  const asset=await page.request.get(new URL('/ocr/'+code+'.traineddata.gz',root).toString());
+  assert.equal(asset.status(),200,code+' Tesseract traineddata must be served by the deployed build');
+  const bytes=await asset.body();
+  assert.ok(bytes.length>100000,code+' language data must not be the SPA fallback');
+  assert.equal(bytes[0],0x1f,code+' traineddata must be gzip');
+  assert.equal(bytes[1],0x8b,code+' traineddata must be gzip');
+ }
+ console.log('PASS mixed-language default and packaged OCR language assets');
+
  await page.getByRole('region',{name:'Guided demonstration'}).waitFor({state:'visible',timeout:20000});
  assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),1,'Guided demo deep link must open tour');
  assert.equal(await page.getByRole('button',{name:'Load the demo PDF'}).count(),1,'Guided tour must offer a real synthetic sample');
