@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detectInkLines,findUnrecognizedInkLines} from '../src/handwriting.ts';
+import {detectInkLines,findUnrecognizedInkLines,findUnrecognizedInkLinesAcrossPasses} from '../src/handwriting.ts';
 test('proposes each synthetic handwritten dark-ink line, even when OCR returns no words',()=>{
  const w=320,h=220,p=new Uint8ClampedArray(w*h*4);p.fill(255);
  for(const y of [35,80,127,178])for(let dy=0;dy<9;dy++)for(let x=25;x<240;x++){
@@ -27,4 +27,18 @@ test('a partially recognized sensitive line still requires review',()=>{
  const ink=[{x:20,y:35,width:225,height:16}];
  const partial=[{x:25,y:35,width:40,height:12},{x:30,y:35,width:30,height:12}];
  assert.equal(findUnrecognizedInkLines(ink,partial).length,1);
+});
+
+test('low first-pass Kannada OCR confidence does not flag a line recognized by a later pass',()=>{
+ const rows=[{x:10,y:20,width:200,height:20},{x:10,y:80,width:200,height:20}];
+ const weak=[{text:'???',confidence:.25,box:{x:10,y:20,width:200,height:20}}];
+ const improved=[{text:'ಹೆಸರು: ಕಲ್ಪಿತ',confidence:.91,box:{x:10,y:20,width:195,height:20}}];
+ const review=findUnrecognizedInkLinesAcrossPasses(rows,[weak,improved]);
+ assert.deepEqual(review.map(b=>b.y),[80]);
+});
+test('native PDF text can cover a line while low-confidence OCR cannot hide another',()=>{
+ const rows=[{x:10,y:20,width:200,height:18},{x:10,y:60,width:200,height:18}];
+ const weak=[{text:'garbled',confidence:.30,box:{x:10,y:60,width:200,height:18}}];
+ assert.deepEqual(findUnrecognizedInkLinesAcrossPasses(rows,[weak],[{x:10,y:20,width:200,height:18}]).map(b=>b.y),[60]);
+ assert.deepEqual(findUnrecognizedInkLinesAcrossPasses(rows,[weak]).map(b=>b.y),[20,60]);
 });
