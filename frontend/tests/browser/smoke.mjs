@@ -271,10 +271,10 @@ try{
  await page.getByRole('button',{name:'Redact & verify export'}).click();
  await page.locator('.report-heading a[download]').waitFor({timeout:25000});
  const exportedUrl=await page.locator('.report-heading a[download]').getAttribute('href');
- const exportedText=await page.evaluate(async url=>await (await fetch(url)).text(),exportedUrl);
- assert.ok(!exportedText.includes(judgeValue),'Selected field must be removed from the actual downloaded bytes');
- assert.ok(exportedText.includes(vidValue),'Unselected VID must remain separate in judge-specific demo');
- assert.ok(exportedText.includes('Computer Science'),'Academic content must remain readable');
+ const exportedV2Text=await page.evaluate(async url=>await (await fetch(url)).text(),exportedUrl);
+ assert.ok(!exportedV2Text.includes(judgeValue),'Selected field must be removed from the actual downloaded bytes');
+ assert.ok(exportedV2Text.includes(vidValue),'Unselected VID must remain separate in judge-specific demo');
+ assert.ok(exportedV2Text.includes('Computer Science'),'Academic content must remain readable');
  assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
   'Remaining unmasked bank/VID findings cannot be called cleared');
  console.log('PASS V2 judge-mode category counts, selective redaction and exported bytes');
