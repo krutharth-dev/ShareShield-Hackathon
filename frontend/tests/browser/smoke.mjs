@@ -199,14 +199,26 @@ try{
  // Synthetic ten-page acceptance exceeds the old hard cap. Private ID scans stay out of GitHub.
  await page.getByRole('button',{name:/Clear workspace/}).click();
  const eight=await PDFDocument.create();
+ // Intentionally include source-only metadata and an attachment to prove that
+ // rasterized output discards hidden original data, not just visible pixels.
+ const privateMarker='FAKE_SOURCE_METADATA_SECRET_DO_NOT_RETAIN';
+ eight.setTitle(privateMarker);
+ await eight.attach(new TextEncoder().encode('FICTIONAL_ATTACHMENT_SECRET_MARKER'),'synthetic-hidden.txt',{
+  mimeType:'text/plain',description:'Synthetic export hygiene fixture'
+ });
  for(let i=0;i<10;i++){
   const p=eight.addPage([360,230]);
   p.drawText('FICTIONAL ACADEMIC PAGE '+(i+1),{x:20,y:190,size:13,font});
   p.drawText('Public subject: Computer Science',{x:20,y:150,size:12,font});
   p.drawText('Email: fictional'+(i+1)+'@example.test',{x:20,y:110,size:11,font});
  }
+ const withAttachment=Buffer.from(await eight.save());
+ const sourceTask=getDocument({data:new Uint8Array(withAttachment),useSystemFonts:true});
+ const sourcePdf=await sourceTask.promise;
+ assert.ok(Object.keys((await sourcePdf.getAttachments())??{}).length>0,'Test source must contain a hidden file attachment');
+ await sourceTask.destroy();
  await page.locator('input[type="file"]').setInputFiles({
-  name:'synthetic-ten-page-academic.pdf',mimeType:'application/pdf',buffer:Buffer.from(await eight.save())
+  name:'synthetic-ten-page-academic.pdf',mimeType:'application/pdf',buffer:withAttachment
  });
  await page.getByLabel('Printed OCR language').selectOption('eng');
  await page.getByRole('button',{name:/Analyze pending files/}).click();
@@ -230,6 +242,13 @@ try{
  const eightTask=getDocument({data:new Uint8Array(Buffer.from(bytesEight,'base64')),useSystemFonts:true});
  const exportedEight=await eightTask.promise;
  assert.equal(exportedEight.numPages,10,'Actual downloaded PDF must retain all ten pages');
+ assert.equal(Object.keys((await exportedEight.getAttachments())??{}).length,0,
+  'Rasterized export must discard source-file attachments');
+ const exportMetadata=await exportedEight.getMetadata();
+ assert.ok(!JSON.stringify(exportMetadata.info??{}).includes(privateMarker),
+  'Rasterized export must discard source PDF metadata');
+ assert.ok(!Buffer.from(bytesEight,'base64').includes(Buffer.from('FICTIONAL_ATTACHMENT_SECRET_MARKER')),
+  'Exported bytes must not embed the original attachment payload');
  await eightTask.destroy();
  assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
   'No approved masks must never lead to a cleared result');
