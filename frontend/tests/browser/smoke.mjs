@@ -264,6 +264,8 @@ try{
  await page.getByRole('button',{name:/Analyze pending files/}).click();
  const judgeCard=page.locator('.finding-card').filter({hasText:'JUDGE AADHAAR FIELD 16'});
  const vidCard=page.locator('.finding-card').filter({hasText:'VIRTUAL ID'});
+ await judgeCard.waitFor({state:'visible',timeout:30000});
+ await vidCard.waitFor({state:'visible',timeout:30000});
  assert.equal(await judgeCard.count(),1,'One physical labelled Aadhaar field must produce one finding');
  assert.equal(await vidCard.count(),1,'VID is an independent category');
  assert.equal(await vidCard.locator('input[type="checkbox"]').isChecked(),false);
