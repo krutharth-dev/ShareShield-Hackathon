@@ -24,12 +24,12 @@ export function detect(text:string):Candidate[]{
  ['DRIVING_LICENCE_NUMBER',/\b(?:driving\s*licen[cs]e|DL)\s*(?:number|no\.?)?\s*[:#=]\s*([A-Z0-9 -]{8,25})/gi,'HIGH',.88,'Labelled licence identifier; review jurisdiction format',1],
  ['EMAIL',/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,'MEDIUM',.99,'Email syntax'],
  ['PAN_CANDIDATE',/\b[A-Z]{5}\d{4}[A-Z]\b/gi,'HIGH',.9,'PAN-shaped candidate; not identity validation'],
- ['INDIAN_MOBILE',/(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)/g,'MEDIUM',.91,'Indian mobile number pattern'],
+ ['INDIAN_MOBILE',/(?<![0-9०-९೦-೯])(?:\+91[ \t-]?)?[6-9६-९೬-೯][0-9०-९೦-೯]{9}(?![0-9०-९೦-೯])/gu,'MEDIUM',.91,'Indian mobile number pattern, including Kannada/Hindi digits'],
  ['IFSC',/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi,'HIGH',.97,'IFSC structure'],
  ['UPI_ID',/\b[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,63}(?![a-z0-9.-])/gi,'HIGH',.85,'Payment handle candidate'],
- ['BANK_ACCOUNT_CANDIDATE',/(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ)\s*[:#-]?\s*([0-9]{9,18})\b/gi,'HIGH',.88,'Explicit account label',1],
+ ['BANK_ACCOUNT_CANDIDATE',/(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ(?:\s*(?:ಸಂಖ್ಯೆ|ನಂಬರ್))?)\s*[:#：=\-]?\s*([0-9०-९೦-೯]{9,18})(?![0-9०-९೦-೯])/gi,'HIGH',.88,'Explicit account label in English, Hindi or Kannada',1],
  ['CREDENTIAL_OR_SECRET',/\b(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)\s*[:=]\s*["']?([A-Za-z0-9_./+=!-]{4,})/gi,'CRITICAL',.97,'Explicit credential label',1],
- ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ ದಿನಾಂಕ|जन्म तिथि)\s*[:=-]?\s*(\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label',1],
+ ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ\s*ದಿನಾಂಕ|ಹುಟ್ಟಿದ\s*ದಿನಾಂಕ|जन्म तिथि)\s*[:：=\-]?\s*([0-9०-९೦-೯]{1,4}[/.\-][0-9०-९೦-೯]{1,2}[/.\-][0-9०-९೦-೯]{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label; supports Indian scripts',1],
  ['STUDENT_OR_EMPLOYEE_ID',/\b(?:student\s*id|employee\s*id|USN|roll\s*(?:no|number))\s*[:#=-]?\s*([A-Z0-9-]{4,30})\b/gi,'HIGH',.85,'Explicit institutional identifier label',1],
  ['AADHAAR_VIRTUAL_ID',/\b(?:VID|virtual\s+(?:identification\s+)?id)\s*[:#-]?\s*((?:\d[ -]?){15}\d)(?!\d)/gi,'HIGH',.97,'16-digit Aadhaar virtual identifier; redact separately from Aadhaar',1],
  ['ENROLMENT_NUMBER',/\b(?:enrolment|enrollment)\s*(?:no|number)\.?\s*[:#-]?\s*(\d{4}\s*\/\s*\d{5}\s*\/\s*\d{5})/gi,'HIGH',.93,'Aadhaar enrolment identifier',1],
@@ -41,6 +41,26 @@ export function detect(text:string):Candidate[]{
  for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;
  if(category==='POSTAL_CODE_REVIEW'&&!/(?:\bpin(?:\s*code)?|\bpostal\s*code|\bpostcode)\s*[:=-]?\s*$/i.test(text.slice(Math.max(0,start-40),start)))continue;
  if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
+
+
+ // Kannada labels may separate a mobile number into groups. Keep original
+ // Unicode offsets so recognized values still map to their source PDF boxes.
+ const asciiDigits=(value:string)=>[...value].map(ch=>{
+  const cp=ch.codePointAt(0)!;
+  if(cp>=0xce6&&cp<=0xcef)return String(cp-0xce6);
+  if(cp>=0x966&&cp<=0x96f)return String(cp-0x966);
+  return ch;
+ }).join('');
+ const kannadaLabelledPhone=/(?:ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಫೋನ್(?:\s*ನಂಬರ್)?)\s*[:：=\-]?\s*((?:\+91[ \t-]?)?(?:[0-9०-९೦-೯][ \t-]?){10})(?![0-9०-९೦-೯])/gu;
+ for(const m of text.matchAll(kannadaLabelledPhone)){
+  const value=m[1].trimEnd();
+  const normalized=asciiDigits(value).replace(/[ \t-]/g,'');
+  const subscriber=normalized.startsWith('+91')?normalized.slice(3):normalized;
+  if(!/^[6-9][0-9]{9}$/.test(subscriber))continue;
+  const start=m.index!+m[0].lastIndexOf(value);
+  if(found.some(f=>f.category==='INDIAN_MOBILE'&&f.start===start&&f.end===start+value.length))continue;
+  found.push({category:'INDIAN_MOBILE',value,start,end:start+value.length,risk:'MEDIUM',detection_confidence:.89,reason:'Explicit Kannada phone label and valid Indian mobile number shape'});
+ }
 
  // Address blocks in scanned government letters often start with a standalone
  // "To" line. Select the following name/address lines together for explicit review.
