@@ -18,8 +18,8 @@ try{
   assert.equal(asset.status(),200,code+' Tesseract traineddata must be served by the deployed build');
   const bytes=await asset.body();
   assert.ok(bytes.length>100000,code+' language data must not be the SPA fallback');
-  assert.equal(bytes[0],0x1f,code+' traineddata must be gzip');
-  assert.equal(bytes[1],0x8b,code+' traineddata must be gzip');
+  // HTTP servers may transparently decode .gz content, so do not require the gzip header.
+  assert.ok(!new TextDecoder().decode(bytes.subarray(0,96)).toLowerCase().includes('<!doctype html'),code+' must not serve SPA HTML');
  }
  console.log('PASS mixed-language default and packaged OCR language assets');
 
