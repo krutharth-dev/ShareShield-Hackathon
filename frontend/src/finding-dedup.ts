@@ -7,8 +7,7 @@ export type Located={id:string;page:number;category:string;boxes:{x:number;y:num
  detection_confidence:number;ocr_confidence?:number;reason:string};
 const group=(s:string)=>{
  if(s==='AADHAAR_NUMBER_REGION_REVIEW')return 'fallback';
- if(s==='VIRTUAL_ID'||s==='AADHAAR_VIRTUAL_ID')return 'virtual-id';
- if(s.startsWith('AADHAAR')||s==='JUDGE_AADHAAR_FIELD_16')return 'aadhaar';
+ if(s.startsWith('AADHAAR'))return 'aadhaar';
  if(s==='INDIAN_MOBILE'||s==='MOBILE_NUMBER')return 'mobile';
  if(s.startsWith('BANK_ACCOUNT'))return 'bank-account';
  if(s.startsWith('PAN_'))return 'pan';

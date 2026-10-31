@@ -5,7 +5,7 @@ import type {TextItem} from 'pdfjs-dist/types/src/display/api';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
-import {detect,masked,verificationStatus,type Candidate,type Risk,type ValidationProfile} from './detection';
+import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
 import {consolidateLocated} from './finding-dedup';
 import {isVirtualId} from './selection-policy';
 import {findFaces,findQrCodes} from './faces';
@@ -25,7 +25,7 @@ export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];war
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;profile:ValidationProfile;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -70,7 +70,7 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
 }
 export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();s.textSpans.clear();records.delete(id);}}
 export function clearAll(){for(const id of records.keys())forget(id);}
-export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{},profile:ValidationProfile='judge'):Promise<Analysis>{
+export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{}):Promise<Analysis>{
  if(!['eng','hin','kan','eng+kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
  if(!file.size||file.size>LIMIT)throw Error('Choose a non-empty file up to 8 MB.');
  if(records.size>=10)throw Error('Clear the workspace before adding more than 10 documents.');
@@ -81,7 +81,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
- const s:Stored={analysis:a,profile,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  let stage='initialization';
  try{
  if(kind==='txt'||kind==='csv'||kind==='docx'){
@@ -89,12 +89,12 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');
  s.text=text;
  if(/[\u0C80-\u0CFF]/u.test(text)){s.multilingualReviewRequired=true;a.warnings.push('Kannada script detected: identity and legal-party recognition is heuristic. Full manual review is mandatory before sharing.');}
- a.findings=makeFindings(detect(text,profile),[],0,s.values,s.textSpans);
+ a.findings=makeFindings(detect(text),[],0,s.values,s.textSpans);
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
  stage='opening and inspecting PDF';
- let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v,profile).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
+ let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
  try{worker=await ocrWorker(lang,progress);}
  catch{
   s.ocrReviewRequired=true;
@@ -147,8 +147,8 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.ocrReviewRequired=true;
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
- const native=makeFindings(detect(text,profile),tokens,n-1,s.values);
- const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text,profile),pass.tokens,n-1,s.values));
+ const native=makeFindings(detect(text),tokens,n-1,s.values);
+ const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text),pass.tokens,n-1,s.values));
  // Compare all OCR passes using actual overlapping boxes after aggregation; small pixel shifts must not multiply findings.
  // Retain incomplete OCR status when even the best pass is weak; per-line
   // coverage below separately checks for omitted words and handwritten ink.
@@ -187,17 +187,20 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
- if(![...native,...acrossPasses].some(f=>f.category.startsWith('AADHAAR')||f.category==='JUDGE_AADHAAR_FIELD_16')){
+ if(![...native,...acrossPasses].some(f=>f.category.startsWith('AADHAAR'))){
+   const observedText=[text,...ocrPasses.map(p=>p.text)].join('\n');
+   const apparent16=/(?:\b(?:Aadhaar|Aadhar)\b|आधार|ಆಧಾರ್|ಆಧಾರ)[^\r\n]{0,36}(?:[0-9०-९೦-೯]{4}[ \t-]?){3}[0-9०-९೦-೯]{4}(?![0-9०-९೦-೯])/iu.test(observedText);
    const labels=[...tokens,...ocrPasses.flatMap(p=>p.tokens)].filter(t=>/aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ/i.test(t.text));
-   const uniqueLabels=labels.filter((label,index)=>!labels.slice(0,index).some(earlier=>
-     Math.abs(earlier.box.y-label.box.y)<Math.max(12,label.box.height*1.2) &&
-     Math.abs(earlier.box.x-label.box.x)<Math.max(35,label.box.width)));
-   for(const label of uniqueLabels){
-     const y=Math.max(0,label.box.y-label.box.height*.25);
-     const height=Math.min(c.height-y,Math.max(38,label.box.height*4));
-     if(height>5)a.findings.push({id:crypto.randomUUID(),category:'AADHAAR_NUMBER_REGION_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Aadhaar number area',reason:'Aadhaar label seen, but OCR did not reliably identify a number. Review and cover the full number band.',page:n-1,boxes:[{x:Math.max(0,c.width*.04),y,width:c.width*.92,height}]});
+   if(labels.length&&!apparent16){
+     // The label alone cannot reliably locate a 12-digit number. Do not
+     // make broad selectable OCR bands that could cover nearby VID/BID.
+     a.findings.push({id:crypto.randomUUID(),category:'AADHAAR_NUMBER_REGION_REVIEW',
+       risk:'HIGH',detection_confidence:.3,preview:'Aadhaar field not reliably read',
+       reason:'Aadhaar label seen without a confirmed 12-digit value. Inspect the original scan and mark the exact number manually.',
+       page:n-1,boxes:[]});
+     s.ocrReviewRequired=true;
+     a.warnings.push('Page '+n+': Aadhaar label requires human verification; no automatic region was selected.');
    }
-   if(labels.length){s.ocrReviewRequired=true;a.warnings.push('Page '+n+': Aadhaar-labelled area needs visual number inspection; no verified OCR reading was available.');}
  }
  // Detect faces on rendered pixels, including photos inside scanned documents.
  // A model-load or detector failure is reported rather than silently claiming safety.
@@ -252,12 +255,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  if(s.text===undefined)validateManualRegions(manual,s.analysis.pages);
  const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
- const vidCount=s.analysis.findings.filter(isVirtualId).length;
- if(vidCount){
-  incomplete=true;
-  warnings.push(vidCount+' VID candidate(s) were intentionally left out of finding selection. Unredacted VID is still potentially sensitive; manually review the actual export before any sharing.');
-  checks.push({name:'VID intentional retention',status:'incomplete',detail:'VID is not selectable in V2. '+vidCount+' VID occurrence(s) require a separate privacy decision; no automatic full clearance.'});
- }
+ warnings.push('16-digit VID/BID fields are excluded from automatic detection by user preference. This is not proof that they are safe for public sharing.');
  if(selected.length===0&&manual.length===0){
    incomplete=true;
    warnings.push('No redactions were approved or applied. A document with zero detected findings cannot be automatically declared safe.');
@@ -281,7 +279,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const recordResidual=(category:string,page:number,source:ResidualDetail['source'])=>{remaining++;if(residual_findings.length<50)residual_findings.push({category,page,source});};
  const testResidual=(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
    const before=remaining;
-   for(const f of detect(text,s.profile))if(classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
+   for(const f of detect(text))if(classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
    const val=(s:string)=>normalize?s.replace(/\s/g,'').toLowerCase():s;
    for(const original of values){if(original.length>2&&val(text).includes(val(original)))recordResidual('SELECTED_VALUE_REMAINS',page,source);}
    return remaining-before;

@@ -1,7 +1,8 @@
 /**
  * ShareShield V2 intentional VID-preservation policy.
- * In experimental judge and standard modes, VID is visible for review, but
- * NEVER selectable through finding checkboxes or bulk-selection shortcuts.
+ * VID/BID are not produced by the active detector. Defense in depth:
+ * legacy VID finding IDs cannot be selected through checkboxes, bulk actions
+ * or the export API.
  * Users may still apply explicit manual masks where privacy requires it.
  */
 export const isVirtualId=(finding:{category:string}):boolean=>

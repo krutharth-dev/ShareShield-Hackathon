@@ -9,7 +9,7 @@ export const PRIORITY_LABELS = [
   'PAN number',
   'Passwords / API keys / tokens',
   'Bank account number',
-  'Aadhaar VID / enrolment number',
+  'Aadhaar enrolment number',
   'Passport number',
   'UPI / financial payment details',
   'Voter ID',
@@ -26,8 +26,8 @@ export const PRIORITY_LABELS = [
 export type RankedFinding={category:string;page?:number;id?:string};
 export function priorityForCategory(input:string):number|null{
  const c=input.trim().toUpperCase();
- if(c==='AADHAAR_VIRTUAL_ID'||c==='VIRTUAL_ID'||c==='ENROLMENT_NUMBER')return 5;
- if(c.startsWith('AADHAAR')||c==='JUDGE_AADHAAR_FIELD_16')return 1;
+ if(c==='ENROLMENT_NUMBER')return 5;
+ if(c.startsWith('AADHAAR'))return 1;
  if(c.startsWith('PAN'))return 2;
  if(/^(CREDENTIAL_OR_SECRET|PASSWORD|API_KEY|ACCESS_TOKEN|SECRET_TOKEN|CLIENT_SECRET)$/.test(c))return 3;
  if(c.startsWith('BANK_ACCOUNT'))return 4;
@@ -62,11 +62,11 @@ export function sortByPriority<T extends RankedFinding>(findings:readonly T[]):T
 export type Tier='HIGH'|'MEDIUM'|'LOW';
 export const PURPOSES={public:'General / Public Sharing',academic:'Academic Submission',employment:'Employment Application',identity:'Identity Verification',legal:'Legal Documentation',medical:'Medical / Healthcare Sharing',private:'Internal / Private Sharing'} as const;
 export type SharingPurpose=keyof typeof PURPOSES;
-export const DEFAULT_CATEGORIES=['AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET','BANK_ACCOUNT_CANDIDATE','VIRTUAL_ID','PASSPORT_NUMBER','UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID','DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','ADDRESS_REVIEW','PERSON_NAME_REVIEW','LEGAL_CASE_REFERENCE','BLOOD_GROUP','MEDICAL_CONDITION','MEDICAL_RECORD_NUMBER','ACADEMIC_RESULT','CERTIFICATE_NUMBER'];
+export const DEFAULT_CATEGORIES=['AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET','BANK_ACCOUNT_CANDIDATE','ENROLMENT_NUMBER','PASSPORT_NUMBER','UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID','DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','ADDRESS_REVIEW','PERSON_NAME_REVIEW','LEGAL_CASE_REFERENCE','BLOOD_GROUP','MEDICAL_CONDITION','MEDICAL_RECORD_NUMBER','ACADEMIC_RESULT','CERTIFICATE_NUMBER'];
 export function classifyPriority(category:string,purpose:SharingPurpose='public',documentType='general'):{tier:Tier;mandatory:boolean;reason:string;order:number}{
  const c=category.toUpperCase();let tier:Tier='MEDIUM';let reason='Personal information: disclosure is optional for the selected purpose.';
  let order=priorityForCategory(c)??(c==='BLOOD_GROUP'?9.1:c.startsWith('MEDICAL_')?9.2:18);
- if(/^(AADHAAR|JUDGE_AADHAAR_FIELD_16|PAN_|CREDENTIAL|BANK_ACCOUNT|PASSPORT|CARD_NUMBER|MEDICAL_RECORD_NUMBER|PATIENT_ID|HEALTH_INSURANCE_ID|BIOMETRIC)/.test(c)){
+ if(/^(AADHAAR|PAN_|CREDENTIAL|BANK_ACCOUNT|PASSPORT|CARD_NUMBER|MEDICAL_RECORD_NUMBER|PATIENT_ID|HEALTH_INSURANCE_ID|BIOMETRIC)/.test(c)){
   tier='HIGH';reason='Sensitive identifier or credential: removal is required for sharing clearance.';
  }
  if(/^(ACADEMIC_RESULT|ACADEMIC_GRADE|CERTIFICATE_NUMBER|ADMINISTRATIVE_INFO)$/.test(c)){
@@ -81,7 +81,6 @@ export function classifyPriority(category:string,purpose:SharingPurpose='public'
   if(purpose==='public'){tier='HIGH';reason='Personal identity or multi-line residential address in a public document: confirm and remove the complete block.';}
   else{tier='MEDIUM';reason='Identifying party or address details: check whether the intended recipient is authorized to receive them.';}
  }
- if(c==='VIRTUAL_ID'){tier='MEDIUM';reason='Virtual ID is distinct from Aadhaar; optional privacy review, not automatically bulk-selected.';}
  if(purpose==='public'&&/^(UPI_ID|VOTER_ID|DRIVING_LICEN)/.test(c)){tier='HIGH';reason='Public sharing exposes a financial or government identifier.';}
  if(purpose==='employment'&&/^(ACADEMIC_RESULT|CERTIFICATE_NUMBER|STUDENT_)/.test(c)){reason='May support the application; disclose only what the employer requests.';}
  if(purpose==='legal'&&/CASE_REFERENCE/.test(c))reason='A case reference may be necessary for the authorized legal recipient.';
@@ -92,7 +91,7 @@ export function classifyPriority(category:string,purpose:SharingPurpose='public'
 }
 export function inferDocumentType(findings:readonly RankedFinding[]):string{
  if(findings.some(f=>/^(BLOOD_GROUP|MEDICAL_|PATIENT_ID|ALLERGY|LAB_RESULT)/.test(f.category)))return 'medical';
- if(findings.some(f=>f.category.startsWith('AADHAAR')||f.category==='JUDGE_AADHAAR_FIELD_16'||f.category==='VIRTUAL_ID'||f.category.startsWith('PAN_')))return 'identity';
+ if(findings.some(f=>f.category.startsWith('AADHAAR')||f.category.startsWith('PAN_')))return 'identity';
  if(findings.some(f=>/^(BANK_|IFSC|UPI_)/.test(f.category)))return 'financial';
  if(findings.some(f=>/^(KANNADA_PARTY_|KANNADA_RESPONDENT_|KANNADA_CASE_REFERENCE_|LEGAL_CASE_REFERENCE)/.test(f.category)))return 'legal';
  if(findings.some(f=>/^(ACADEMIC_|STUDENT_)/.test(f.category)))return 'academic';return 'general';
