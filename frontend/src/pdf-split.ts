@@ -1,5 +1,5 @@
 import {PDFDocument} from 'pdf-lib';
-import {MAX_PDF_PAGES} from './document-limits';
+import {MAX_PDF_PAGES} from './document-limits.ts';
 /**
  * Split a PDF locally into independent <=8-page documents.
  * Original is never uploaded; every segment must be reviewed separately.
