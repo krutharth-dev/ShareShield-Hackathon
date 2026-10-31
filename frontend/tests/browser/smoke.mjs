@@ -159,7 +159,10 @@ try{
  console.log('PASS add, move, resize and delete manual region');
  await page.getByRole('button',{name:/Redact & verify export/}).click();
  await page.locator('.report').waitFor({timeout:90000});
- assert.ok(await page.locator('iframe[title*="Actual exported PDF"]').count()===1,'Actual exported PDF preview required');
+ await page.getByRole('region',{name:'Exported PDF page preview'}).waitFor({state:'visible',timeout:20000});
+ await page.getByRole('img',{name:'Rendered exported PDF page'}).waitFor({state:'visible',timeout:20000});
+ await page.locator('canvas[aria-label="Rendered exported PDF page"][data-rendered="true"]').waitFor({timeout:20000});
+ assert.equal(await page.getByRole('button',{name:'Next exported page'}).count(),1,'In-app PDF page navigation is required');
  const statusPdf=(await page.locator('.report-heading h2').textContent())?.trim();
  assert.equal(statusPdf,'FLAG','Known unselected High exposures must flag even if OCR fails');
  await page.getByRole('button',{name:'Select all',exact:true}).click();
