@@ -5,7 +5,8 @@ import type {TextItem} from 'pdfjs-dist/types/src/display/api';
 import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
-import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
+import {detect,masked,verificationStatus,type Candidate,type Risk,type ValidationProfile} from './detection';
+import {consolidateLocated} from './finding-dedup';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriting';
@@ -23,7 +24,7 @@ export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];war
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
+type Stored={analysis:Analysis;profile:ValidationProfile;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -68,7 +69,7 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
 }
 export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();s.textSpans.clear();records.delete(id);}}
 export function clearAll(){for(const id of records.keys())forget(id);}
-export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{}):Promise<Analysis>{
+export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{},profile:ValidationProfile='judge'):Promise<Analysis>{
  if(!['eng','hin','kan','eng+kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
  if(!file.size||file.size>LIMIT)throw Error('Choose a non-empty file up to 8 MB.');
  if(records.size>=10)throw Error('Clear the workspace before adding more than 10 documents.');
@@ -79,18 +80,18 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
- const s:Stored={analysis:a,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,profile,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
  if(kind==='txt'||kind==='csv'||kind==='docx'){
  const text=kind==='docx'?await readDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
  if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');
  s.text=text;
  if(/[\u0C80-\u0CFF]/u.test(text)){s.multilingualReviewRequired=true;a.warnings.push('Kannada script detected: identity and legal-party recognition is heuristic. Full manual review is mandatory before sharing.');}
- a.findings=makeFindings(detect(text),[],0,s.values,s.textSpans);
+ a.findings=makeFindings(detect(text,profile),[],0,s.values,s.textSpans);
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
- let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
+ let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v,profile).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
  worker=await ocrWorker(lang,progress);
  for(let n=1;n<=count;n++){
  progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];
@@ -125,9 +126,9 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.ocrReviewRequired=true;
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
- const native=makeFindings(detect(text),tokens,n-1,s.values);
- const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text),pass.tokens,n-1,s.values));
- const optical=acrossPasses.filter((finding,index)=>!acrossPasses.slice(0,index).some(prev=>prev.category===finding.category&&s.values.get(prev.id)===s.values.get(finding.id)&&prev.boxes.some(a=>finding.boxes.some(b=>Math.abs(a.x-b.x)<8&&Math.abs(a.y-b.y)<8))));
+ const native=makeFindings(detect(text,profile),tokens,n-1,s.values);
+ const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text,profile),pass.tokens,n-1,s.values));
+ // Compare all OCR passes using actual overlapping boxes after aggregation; small pixel shifts must not multiply findings.
  // Retain incomplete OCR status when even the best pass is weak; per-line
   // coverage below separately checks for omitted words and handwritten ink.
   if(bestOcrConfidence<.6)s.ocrReviewRequired=true;
@@ -149,9 +150,12 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(bestOcrConfidence<.7)s.ocrReviewRequired=true;
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
- if(![...native,...optical].some(f=>f.category.startsWith('AADHAAR'))){
+ if(![...native,...acrossPasses].some(f=>f.category.startsWith('AADHAAR')||f.category==='JUDGE_AADHAAR_FIELD_16')){
    const labels=[...tokens,...ocrPasses.flatMap(p=>p.tokens)].filter(t=>/aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ/i.test(t.text));
-   for(const label of labels.slice(0,3)){
+   const uniqueLabels=labels.filter((label,index)=>!labels.slice(0,index).some(earlier=>
+     Math.abs(earlier.box.y-label.box.y)<Math.max(12,label.box.height*1.2) &&
+     Math.abs(earlier.box.x-label.box.x)<Math.max(35,label.box.width)));
+   for(const label of uniqueLabels){
      const y=Math.max(0,label.box.y-label.box.height*.25);
      const height=Math.min(c.height-y,Math.max(38,label.box.height*4));
      if(height>5)a.findings.push({id:crypto.randomUUID(),category:'AADHAAR_NUMBER_REGION_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Aadhaar number area',reason:'Aadhaar label seen, but OCR did not reliably identify a number. Review and cover the full number band.',page:n-1,boxes:[{x:Math.max(0,c.width*.04),y,width:c.width*.92,height}]});
@@ -172,7 +176,17 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  const qr=await findQrCodes(c);
  if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
  else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
- a.findings.push(...native.filter(f=>!optical.some(x=>x.category===f.category&&s.values.get(x.id)===s.values.get(f.id)&&x.boxes.some(a=>f.boxes.some(b=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y)))),...optical);
+ a.findings.push(...native,...acrossPasses);
+ // De-duplicate the underlying source findings before they reach either the
+ // priority list or the redaction/clearance engine.
+ const pageStart=a.findings.findIndex(f=>f.page===n-1);
+ const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values);
+ a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
+ for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
+ if(consolidated.disagreements){
+   s.ocrReviewRequired=true;
+   a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting Aadhaar-like OCR reading(s) require visual review.');
+ }
  s.tokens.push(tokens);if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
  if(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
@@ -212,7 +226,7 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  const recordResidual=(category:string,page:number,source:ResidualDetail['source'])=>{remaining++;if(residual_findings.length<50)residual_findings.push({category,page,source});};
  const testResidual=(text:string,page:number,source:ResidualDetail['source'],normalize=false)=>{
    const before=remaining;
-   for(const f of detect(text))if(classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
+   for(const f of detect(text,s.profile))if(classifyPriority(f.category,purpose,inferDocumentType(s.analysis.findings)).mandatory)recordResidual(f.category,page,source);
    const val=(s:string)=>normalize?s.replace(/\s/g,'').toLowerCase():s;
    for(const original of values){if(original.length>2&&val(text).includes(val(original)))recordResidual('SELECTED_VALUE_REMAINS',page,source);}
    return remaining-before;
