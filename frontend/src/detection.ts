@@ -184,21 +184,12 @@ export function detect(text:string):Candidate[]{
  const touchesOtherDigits=(start:number,end:number)=>
    new RegExp(numericDigit+'[ \t._:/\\-]{0,6}$','u').test(text.slice(Math.max(0,start-9),start))||
    new RegExp('^[ \t._:/\\-]{0,6}'+numericDigit,'u').test(text.slice(end,end+9));
- const virtualLabel=/(?:\b(?:VID|BID)\b|virtual\s*(?:identification\s*)?id|ವರ್ಚುವಲ್\s*(?:ಐಡಿ|ಗುರುತಿನ\s*ಸಂಖ್ಯೆ))/iu;
- const virtualLines=text.split('\n');let virtualOffset=0;
- const excludedVirtualRanges:{start:number;end:number}[]=[];
- for(const line of virtualLines){
-   if(virtualLabel.test(line)){
-     // Protect the entire explicitly labelled virtual-ID line from other
-     // generic number categories. No explicit VID/BID finding is created.
-     excludedVirtualRanges.push({start:virtualOffset,end:virtualOffset+line.length});
-   }
-   virtualOffset+=line.length+1;
- }
- const inVirtualLine=(start:number,end:number)=>
+ const virtualIdField=/(?:\b(?:VID|BID)\b|virtual\s*(?:identification\s*)?id|ವರ್ಚುವಲ್\s*(?:ಐಡಿ|ಗುರುತಿನ\s*ಸಂಖ್ಯೆ))\s*[:#=\-]?\s*((?:[0-9०-९೦-೯][ \t-]?){15}[0-9०-९೦-೯])(?![0-9०-९೦-೯])/giu;
+ const excludedVirtualRanges=[...text.matchAll(virtualIdField)].map(m=>({start:m.index!,end:m.index!+m[0].length}));
+ const inVirtualField=(start:number,end:number)=>
    excludedVirtualRanges.some(range=>start<range.end&&end>range.start);
  const labelledAadhaarDigits=new Set<string>();
- for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);if(touchesOtherDigits(m.index!,m.index!+m[0].length)||inVirtualLine(m.index!,m.index!+m[0].length))continue;const lineStart=text.lastIndexOf('\n',m.index!)+1;const context=text.slice(Math.max(lineStart,m.index!-90),m.index!);const locallyLabelled=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ)/iu.test(context);if(locallyLabelled)labelledAadhaarDigits.add(m[0].replace(/\D/g,''));if(valid||locallyLabelled||labelledAadhaarDigits.has(m[0].replace(/\D/g,'')))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+ for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);if(touchesOtherDigits(m.index!,m.index!+m[0].length)||inVirtualField(m.index!,m.index!+m[0].length))continue;const lineStart=text.lastIndexOf('\n',m.index!)+1;const context=text.slice(Math.max(lineStart,m.index!-90),m.index!);const locallyLabelled=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ)/iu.test(context);if(locallyLabelled)labelledAadhaarDigits.add(m[0].replace(/\D/g,''));if(valid||locallyLabelled||labelledAadhaarDigits.has(m[0].replace(/\D/g,'')))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
 
  // Review 4-4-4 groups even with OCR separators, Kannada/Devanagari digits,
  // or an unreliable Aadhaar checksum. This intentionally does not authenticate IDs.
@@ -210,7 +201,7 @@ export function detect(text:string):Candidate[]{
  const numberGroup=/(?<![0-9०-९೦-೯])(?:[0-9०-९೦-೯]{4}[\s._:/\-]{0,6}){2}[0-9०-९೦-೯]{4}(?![0-9०-९೦-೯])/gu;
  for(const m of text.matchAll(numberGroup)){
    const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
-   if(digit.length!==12||touchesOtherDigits(m.index!,m.index!+m[0].length)||inVirtualLine(m.index!,m.index!+m[0].length))continue;
+   if(digit.length!==12||touchesOtherDigits(m.index!,m.index!+m[0].length)||inVirtualField(m.index!,m.index!+m[0].length))continue;
    const valid=validAadhaar(digit);
    const hereStart=text.lastIndexOf('\n',m.index!)+1;
    const hereEnd=text.indexOf('\n',m.index!);
@@ -224,12 +215,12 @@ export function detect(text:string):Candidate[]{
  if(aadhaarContext.test(text)){
    const uncertain=/(?<![0-9A-Za-z])(?:[0-9OIlS०-९೦-೯]{4}[\s._:/\-]{1,6}){2}[0-9OIlS०-९೦-೯]{4}(?![0-9A-Za-z])/giu;
    for(const m of text.matchAll(uncertain)){
-     if(!/[OIlS]/i.test(m[0])||inVirtualLine(m.index!,m.index!+m[0].length))continue;
+     if(!/[OIlS]/i.test(m[0])||inVirtualField(m.index!,m.index!+m[0].length))continue;
      if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
      found.push({category:'AADHAAR_OCR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:.4,reason:'Possible Aadhaar digits distorted by OCR. Verify exact pixels manually.'});
    }
  }
- return found.filter(f=>!inVirtualLine(f.start,f.end)).sort((a,b)=>a.start-b.start);
+ return found.filter(f=>!inVirtualField(f.start,f.end)).sort((a,b)=>a.start-b.start);
 }
 export const masked=(value:string)=>value.length<=4?'••••':'••••'+value.slice(-3);
 export function verificationStatus(residuals:number,incomplete:boolean){return residuals?'FLAG':incomplete?'UNVERIFIED':'SCOPED_CLEAR';}

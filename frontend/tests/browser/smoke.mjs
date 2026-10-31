@@ -254,36 +254,30 @@ try{
  assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
   'No approved masks must never lead to a cleared result');
  console.log('PASS no fixed page cap: ten-page PDF analysis and reopened exported PDF');
- // V2 judgement-mode acceptance: distinguish Aadhaar-labelled 16 digits from
- // VID, preserve the latter, and verify downloaded bytes and distinct counts.
+ // V2 official Aadhaar acceptance: exact 12-digit Aadhaar, ignore VID/BID.
  await page.getByRole('button',{name:/Clear workspace/}).click();
- assert.equal(await page.getByLabel('Identifier validation').inputValue(),'judge');
- const judgeValue='1234 5678 9012 3456',vidValue='8765 4321 8765 4321';
- await page.locator('input[type="file"]').setInputFiles({name:'v2-judge-identifiers.txt',mimeType:'text/plain',
-  buffer:Buffer.from('Aadhaar Number: '+judgeValue+'\nVID: '+vidValue+'\nBank Account: 1111222233334444\nPublic Subject: Computer Science\n')});
+ assert.equal(await page.getByLabel('Identifier validation').count(),0,'Experimental 16-digit profile must be removed');
+ const aadhaarValue='1234 5678 9012',vidValue='8765 4321 8765 4321',bidValue='9107 2702 3707 5395';
+ await page.locator('input[type="file"]').setInputFiles({name:'v2-official-aadhaar.txt',mimeType:'text/plain',
+  buffer:Buffer.from('Aadhaar Number: '+aadhaarValue+'\nVID: '+vidValue+'\nBID: '+bidValue+'\nBank Account: 1111222233334444\nGrade: A+\n')});
  await page.getByRole('button',{name:/Analyze pending files/}).click();
- const judgeCard=page.locator('.finding-card').filter({hasText:'JUDGE AADHAAR FIELD 16'});
- const vidCard=page.locator('.finding-card').filter({hasText:'VIRTUAL ID'});
- await judgeCard.waitFor({state:'visible',timeout:30000});
- await vidCard.waitFor({state:'visible',timeout:30000});
- assert.equal(await judgeCard.count(),1,'One physical labelled Aadhaar field must produce one finding');
- assert.equal(await vidCard.count(),1,'VID is an independent category');
- assert.equal(await vidCard.locator('input[type="checkbox"]').isChecked(),false);
- assert.equal(await vidCard.locator('input[type="checkbox"]').isDisabled(),true,'VID cannot be manually checked as a finding');
- assert.ok(!(await page.getByLabel('Add findings from category').locator('option').allTextContents()).some(x=>x.trim()==='VIRTUAL ID'),'VID must not appear as a bulk-add category');
+ const aadhaarCard=page.locator('.finding-card').filter({hasText:'AADHAAR REVIEW'});
+ await aadhaarCard.waitFor({state:'visible',timeout:30000});
+ assert.equal(await aadhaarCard.count(),1,'One true 12-digit Aadhaar-labelled field must produce one review finding');
+ assert.equal(await page.locator('.finding-card').filter({hasText:'VIRTUAL ID'}).count(),0,'VID must be absent from the findings list');
+ assert.equal(await page.locator('.finding-card').filter({hasText:'BID'}).count(),0,'BID must be absent from findings');
  await page.getByRole('button',{name:'Select all',exact:true}).click();
- assert.equal(await vidCard.locator('input[type="checkbox"]').isChecked(),false,'Select all must never select VID');
- assert.equal(await judgeCard.locator('input[type="checkbox"]').isChecked(),true,'Aadhaar-labelled field remains selectable');
+ const selectedCategories=await page.locator('.finding-card input:checked').count();
+ assert.ok(selectedCategories>=1,'Aadhaar should remain selectable');
  await page.getByRole('button',{name:'Clear selection'}).click();
- await judgeCard.locator('input[type="checkbox"]').check();
+ await aadhaarCard.locator('input[type="checkbox"]').check();
  await page.getByRole('button',{name:'Redact & verify export'}).click();
  await page.locator('.report-heading a[download]').waitFor({timeout:25000});
- const exportedUrl=await page.locator('.report-heading a[download]').getAttribute('href');
- const exportedV2Text=await page.evaluate(async url=>await (await fetch(url)).text(),exportedUrl);
- assert.ok(!exportedV2Text.includes(judgeValue),'Selected field must be removed from the actual downloaded bytes');
- assert.ok(exportedV2Text.includes(vidValue),'Unselected VID must remain separate in judge-specific demo');
- assert.ok(exportedV2Text.includes('Computer Science'),'Academic content must remain readable');
- assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
-  'Remaining unmasked bank/VID findings cannot be called cleared');
- console.log('PASS V2 judge-mode category counts, selective redaction and exported bytes');
+ const latestExport=await page.locator('.report-heading a[download]').getAttribute('href');
+ const exportedV2Text=await page.evaluate(async url=>await (await fetch(url)).text(),latestExport);
+ assert.ok(!exportedV2Text.includes(aadhaarValue),'Selected 12-digit Aadhaar value must be absent from export');
+ assert.ok(exportedV2Text.includes(vidValue),'VID must remain untouched');
+ assert.ok(exportedV2Text.includes(bidValue),'BID must remain untouched');
+ assert.ok(exportedV2Text.includes('Grade: A+'),'Ordinary academic content must remain');
+ console.log('PASS V2 12-digit Aadhaar, no VID/BID findings and selective export');
 }finally{await page.close();await browser.close();}

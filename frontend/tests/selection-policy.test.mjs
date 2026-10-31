@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {isVirtualId,selectableFinding,selectableFindingIds} from '../src/selection-policy.ts';
 const findings=[
- {id:'a',category:'JUDGE_AADHAAR_FIELD_16'},
+ {id:'a',category:'AADHAAR_CANDIDATE'},
  {id:'v',category:'VIRTUAL_ID'},
  {id:'bank',category:'BANK_ACCOUNT_CANDIDATE'},
  {id:'legacy',category:'AADHAAR_VIRTUAL_ID'},
