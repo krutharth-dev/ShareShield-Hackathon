@@ -47,7 +47,7 @@ export function priorityForCategory(input:string):number|null{
 /** Needs special attention regardless of whether a numerical category exists. */
 export function needsMandatoryReview(category:string):boolean{
  const c=category.trim().toUpperCase();
- return /^(QR_CODE|FACE|PORTRAIT|PHOTO|UNREADABLE_TEXT_LINE_REVIEW|HANDWRITING_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW)$/.test(c)||
+ return /^(QR_CODE|FACE|PORTRAIT|PHOTO|UNREADABLE_TEXT_LINE_REVIEW|UNREADABLE_PAGE_REVIEW|HANDWRITING_REVIEW|KANNADA_PERSONAL_DETAIL_REVIEW)$/.test(c)||
         c==='AADHAAR_NUMBER_REGION_REVIEW'||c==='AADHAAR_OCR_REVIEW';
 }
 export function sortByPriority<T extends RankedFinding>(findings:readonly T[]):T[]{
@@ -99,7 +99,7 @@ export function inferDocumentType(findings:readonly RankedFinding[]):string{
 }
 /** Image ink not reliably read by OCR; keep separate from identified PII. */
 export function isUncertainOcrRegion(f:{category:string}):boolean{
- return /^(UNREADABLE_TEXT_LINE_REVIEW|HANDWRITING_REVIEW)$/.test(f.category.toUpperCase());
+ return /^(UNREADABLE_TEXT_LINE_REVIEW|UNREADABLE_PAGE_REVIEW|HANDWRITING_REVIEW)$/.test(f.category.toUpperCase());
 }
 export function requiresManualReview(f:{category:string;detection_confidence?:number}){
  return needsMandatoryReview(f.category)||f.category.endsWith('_REVIEW')||(f.detection_confidence!==undefined&&f.detection_confidence<.6);

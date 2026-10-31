@@ -81,6 +81,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
  const s:Stored={analysis:a,profile,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ let stage='initialization';
  try{
  if(kind==='txt'||kind==='csv'||kind==='docx'){
  const text=kind==='docx'?await readDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
@@ -91,17 +92,36 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
+ stage='opening and inspecting PDF';
  let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v,profile).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
- worker=await ocrWorker(lang,progress);
+ try{worker=await ocrWorker(lang,progress);}
+ catch{
+  s.ocrReviewRequired=true;
+  a.warnings.push('OCR initialization failed. Scanned text and embedded image fields are UNVERIFIED; review every page and add manual masks.');
+ }
  for(let n=1;n<=count;n++){
+ stage=`page ${n} of ${count} — PDF rendering and text extraction`;
  progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];
  if(pdf){const r=await render(pdf,n);c=r.c;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');const box=pdfTextBoundingBox(tr,t.width,h,r.viewport.transform,c.width,c.height);if(box)tokens.push({text:t.str,start,end:start+t.str.length,box});}
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
- const o=await ocr(c,worker);
- // Enhanced passes preserve canvas coordinates; source pixels are never modified.
+ stage=`page ${n} of ${count} — OCR`;
+ let firstOcr:Awaited<ReturnType<typeof ocr>>|undefined;
+ if(worker){
+  try{firstOcr=await ocr(c,worker);}
+  catch{
+   s.ocrReviewRequired=true;
+   a.warnings.push('Page '+n+': OCR failed. This page is UNVERIFIED and requires manual inspection.');
+   try{await worker.terminate();}catch{/* Broken worker. */}
+   worker=undefined;
+  }
+ }
+ const o=firstOcr??{text:'',tokens:[] as Token[],confidence:0};
+ // Limit enhanced OCR to scan-heavy pages; full base OCR still runs for
+ // text-bearing pages to detect additional embedded image content.
+ const scanHeavy=text.trim().length<250;
  const ocrPasses=[o];
- if(c.width*c.height<=6_000_000&&(o.confidence<.85||lang.includes('kan')||/aadha(?:ar|r)?|uidai|ಆಧಾರ/iu.test(o.text))){
+ if(worker&&c.width*c.height<=6_000_000&&scanHeavy&&(o.confidence<.85||lang.includes('kan')||/aadha(?:ar|r)?|uidai|ಆಧಾರ/iu.test(o.text))){
    try{
      progress('OCR second pass · correcting uneven lighting');
      const enhanced=enhanceCanvas(c,'contrast');
@@ -136,7 +156,16 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // line as a separate region so emails, passwords, IDs and names are not
  // silently skipped when only one label was understood.
  // Even when OCR confidently reads one line, it can miss nearby handwriting.
- const inkRows=findInkLineBoxes(c);
+ stage=`page ${n} of ${count} — detecting unreadable text`;
+ let inkRows:Box[]=[];
+ try{inkRows=findInkLineBoxes(c);}
+ catch{
+  s.ocrReviewRequired=true;
+  a.warnings.push('Page '+n+': ink-line detection failed; all source pixels need visual review.');
+  a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_PAGE_REVIEW',risk:'HIGH',
+   detection_confidence:0,preview:'Ink coverage unavailable — inspect whole page',
+   reason:'Ink-line detection failed; full manual visual inspection is required.',page:n-1,boxes:[]});
+ }
  // Use per-word confidence across all passes and any extractable PDF text.
   // The first pass's low page average must not classify already-readable lines
   // as unreadable. Low-confidence words never count as adequate coverage.
@@ -148,6 +177,13 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.ocrReviewRequired=true;
  }
  if(bestOcrConfidence<.7)s.ocrReviewRequired=true;
+ if(!firstOcr){
+  // Do not offer a dangerously broad full-page black mask. A missing OCR pass
+  // is an UNLOCATED manual-review blocker, not a completed detection.
+  a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_PAGE_REVIEW',risk:'HIGH',
+   detection_confidence:0,preview:'OCR unavailable — inspect whole page',
+   reason:'OCR did not examine all pixels. Scanned IDs and embedded image text may be missed.',page:n-1,boxes:[]});
+ }
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
  if(![...native,...acrossPasses].some(f=>f.category.startsWith('AADHAAR')||f.category==='JUDGE_AADHAAR_FIELD_16')){
@@ -176,6 +212,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  const qr=await findQrCodes(c);
  if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
  else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
+ stage=`page ${n} of ${count} — merging detections`;
  a.findings.push(...native,...acrossPasses);
  // De-duplicate the underlying source findings before they reach either the
  // priority list or the redaction/clearance engine.
@@ -191,11 +228,19 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }
  s.tokens.push(tokens);if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
  if(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
+ stage=`page ${n} of ${count} — generating preview`;
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
  }
  }
  records.set(a.file_id,s);setTimeout(()=>forget(a.file_id),TTL);return a;
- }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();s.textSpans.clear();throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
+ }catch(e){
+  a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();s.textSpans.clear();
+  const message=e instanceof Error?e.message:typeof e==='string'?e:'browser processing error without details';
+  throw new Error('Analysis stopped during '+stage+': '+(message||'unknown error')+'. No redaction or clearance was completed.');
+ }finally{
+  try{await worker?.terminate();}catch{/* Worker already stopped. */}
+  try{await pdf?.loadingTask.destroy();}catch{/* PDF already closed. */}
+ }
 }
 export type Manual={page:number;box:Box};
 export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{},purpose:SharingPurpose='public'):Promise<Output>{

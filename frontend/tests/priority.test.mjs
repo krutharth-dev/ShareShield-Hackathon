@@ -55,3 +55,8 @@ test('judge-labelled Aadhaar and VID occupy distinct priority tiers',()=>{
  assert.equal(priorityForCategory('JUDGE_AADHAAR_FIELD_16'),1);
  assert.equal(priorityForCategory('VIRTUAL_ID'),5);
 });
+
+test('a page with unavailable OCR remains an unlocalized manual-review blocker',()=>{
+ assert.equal(needsMandatoryReview('UNREADABLE_PAGE_REVIEW'),true);
+ assert.equal(isUncertainOcrRegion({category:'UNREADABLE_PAGE_REVIEW'}),true);
+});
