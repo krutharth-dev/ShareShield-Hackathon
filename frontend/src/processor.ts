@@ -104,14 +104,17 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
    s.multilingualReviewRequired=true;
    a.warnings.push('Page '+n+': Kannada text or OCR detected. Name/address/party detection is experimental; review every line and region manually.');
  }
- if(o.confidence<.6||(!text.trim()&&!o.text.trim())){
+ const bestOcrConfidence=Math.max(...ocrPasses.map(pass=>pass.confidence));
+  if(bestOcrConfidence<.6||(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))){
    s.ocrReviewRequired=true;
    a.warnings.push('Page '+n+': OCR recognition may be incomplete. Export cannot be automatically cleared without review.');
  }
  const native=makeFindings(detect(text),tokens,n-1,s.values);
  const acrossPasses=ocrPasses.flatMap(pass=>makeFindings(detect(pass.text),pass.tokens,n-1,s.values));
  const optical=acrossPasses.filter((finding,index)=>!acrossPasses.slice(0,index).some(prev=>prev.category===finding.category&&s.values.get(prev.id)===s.values.get(finding.id)&&prev.boxes.some(a=>finding.boxes.some(b=>Math.abs(a.x-b.x)<8&&Math.abs(a.y-b.y)<8))));
- if(ocrPasses.length>1&&ocrPasses.some(pass=>pass.confidence<.6))s.ocrReviewRequired=true;
+ // Retain incomplete OCR status when even the best pass is weak; per-line
+  // coverage below separately checks for omitted words and handwritten ink.
+  if(bestOcrConfidence<.6)s.ocrReviewRequired=true;
  // OCR cannot classify handwriting reliably. Propose each high-contrast ink
  // line as a separate region so emails, passwords, IDs and names are not
  // silently skipped when only one label was understood.
@@ -120,13 +123,14 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // Use per-word confidence across all passes and any extractable PDF text.
   // The first pass's low page average must not classify already-readable lines
   // as unreadable. Low-confidence words never count as adequate coverage.
-  const reviewRows=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),tokens.map(t=>t.box));
+  const reliableNative=tokens.filter(t=>t.text.trim()&&!/\uFFFD/.test(t.text)).map(t=>t.box);
+  const reviewRows=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),reliableNative);
  if(reviewRows.length){
    for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
    a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
    s.ocrReviewRequired=true;
  }
- if(o.confidence<.7)s.ocrReviewRequired=true;
+ if(bestOcrConfidence<.7)s.ocrReviewRequired=true;
  // For Aadhaar-labelled scans where OCR fails to return the 12 digits,
  // propose the labelled number band for human confirmation.
  if(![...native,...optical].some(f=>f.category.startsWith('AADHAAR'))){
@@ -153,8 +157,8 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(qr===null)a.warnings.push('Page '+n+': automatic QR decoding is unsupported in this browser; cover every QR code manually.');
  else for(const q of qr)a.findings.push({id:crypto.randomUUID(),category:'QR_CODE',risk:'HIGH',detection_confidence:1,preview:'Encoded QR payload',reason:'QR content may disclose private data; redact entire code',page:n-1,boxes:[{x:q.x,y:q.y,width:q.width,height:q.height}]});
  a.findings.push(...native.filter(f=>!optical.some(x=>x.category===f.category&&s.values.get(x.id)===s.values.get(f.id)&&x.boxes.some(a=>f.boxes.some(b=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y)))),...optical);
- s.tokens.push(tokens);if(o.confidence<.6&&o.text.trim())a.warnings.push(`Page ${n}: low OCR confidence; manual review required.`);
- if(!text.trim()&&!o.text.trim())a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
+ s.tokens.push(tokens);if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
+ if(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
  a.pages.push({url:URL.createObjectURL(await blob(c)),width:c.width,height:c.height});c.width=c.height=0;await nextFrame();
  }
  }
