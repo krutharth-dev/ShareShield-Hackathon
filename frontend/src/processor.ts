@@ -13,7 +13,6 @@ import {qrExportStatus,validateManualRegions} from './verification-policy';
 import {enhanceCanvas} from './preprocessing';
 import {redactSelectedSpans,type TextSpan} from './text-redaction';
 import {pdfTextBoundingBox} from './pdf-text-geometry';
-import {MAX_PDF_PAGES} from './document-limits';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -30,7 +29,21 @@ const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
 function canvas(w:number,h:number){if(w*h>PIXELS||w<1||h<1)throw Error('Page exceeds the 12-megapixel processing limit.');const c=document.createElement('canvas');c.width=Math.ceil(w);c.height=Math.ceil(h);return c;}
 async function blob(c:HTMLCanvasElement){return new Promise<Blob>((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Image export failed.')),'image/png'));}
-async function render(pdf:PDFDocumentProxy,n:number){const page=await pdf.getPage(n);const viewport=page.getViewport({scale:2});const c=canvas(viewport.width,viewport.height);await page.render({canvas:c,canvasContext:c.getContext('2d')!,viewport}).promise;return {page,viewport,c};}
+async function render(pdf:PDFDocumentProxy,n:number){
+ const page=await pdf.getPage(n);
+ // Each page is rendered independently. Adapt the scale instead of rejecting
+ // unusually large sheets at the default 2x zoom. Preserve pixel coordinates
+ // by using the same viewport for text geometry and redaction.
+ const base=page.getViewport({scale:1});
+ if(!(base.width>0&&base.height>0&&Number.isFinite(base.width*base.height)))
+  throw Error('Invalid PDF page dimensions.');
+ const scale=Math.min(2,Math.sqrt((PIXELS*.95)/(base.width*base.height)),16000/base.width,16000/base.height);
+ if(scale<=0||!Number.isFinite(scale))throw Error('This page cannot be safely rendered in the browser.');
+ const viewport=page.getViewport({scale});
+ const c=canvas(viewport.width,viewport.height);
+ await page.render({canvas:c,canvasContext:c.getContext('2d')!,viewport}).promise;
+ return {page,viewport,c};
+}
 async function openPdf(bytes:Uint8Array){return getDocument({data:bytes.slice(),stopAtErrors:true,useSystemFonts:true}).promise;}
 async function ocrWorker(lang:string,progress:(s:string)=>void){return createWorker(lang.includes('+')?lang.split('+'):lang,1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr',workerBlobURL:false,cacheMethod:'none',logger:m=>{if(m.status)progress(`OCR · ${m.status} ${Math.round((m.progress??0)*100)}%`);}});}
 async function ocr(c:HTMLCanvasElement,worker:Worker){const r=await worker.recognize(c,{}, {blocks:true,text:true});const tokens:Token[]=[];let text='';for(const block of r.data.blocks??[])for(const para of block.paragraphs)for(const line of para.lines){for(const w of line.words){const start=text.length;text+=w.text+' ';tokens.push({text:w.text,start,end:start+w.text.length,box:{x:w.bbox.x0,y:w.bbox.y0,width:w.bbox.x1-w.bbox.x0,height:w.bbox.y1-w.bbox.y0},confidence:w.confidence/100});}text+='\n';}return {text:text||r.data.text,tokens,confidence:r.data.confidence/100};}
@@ -77,7 +90,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
- let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count>MAX_PDF_PAGES)throw Error(`PDFs are limited to ${MAX_PDF_PAGES} pages in this workspace.`);const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
+ let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count<1)throw Error('The PDF contains no pages.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
  worker=await ocrWorker(lang,progress);
  for(let n=1;n<=count;n++){
  progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];

@@ -19,7 +19,7 @@ ShareShield is a **privacy review aid**, not an identity anonymization guarantee
 - Visual previews need actual downloaded-file acceptance tests before release.
 
 ## Format and resource constraints
-- Document types: PDF (up to eight pages in a batch), PNG/JPEG, UTF-8 TXT/CSV, and DOCX reconstructed **as text only**. Maximum source size is 8 MB.
+- Document types: PDF (no fixed page-count cap; page-by-page rendering subject to browser resources), PNG/JPEG, UTF-8 TXT/CSV, and DOCX reconstructed **as text only**. Maximum source size is 8 MB.
 - DOCX layout, images, headers/footers, comments, embedded content, links and tracked-change semantics are not preserved. It must not be called faithful DOCX redaction.
 - CSV cells/formulas and typography are not independently audited as structured spreadsheet content.
 - Browser memory, CPU, and external model availability affect reliability. OCR is performed per rendered page and performance varies.

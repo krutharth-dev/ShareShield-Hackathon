@@ -13,7 +13,7 @@
 ## Quick smoke test before presenting
 
 1. Load the URL above in a fresh browser session. Confirm the homepage and workspace open and that `/health` returns HTTP 200.
-2. Upload a **fictional** searchable PDF with a test email/phone or a printed PNG/JPEG. Confirm a masked finding appears and the document preview renders. Keep total file size ≤8 MB and PDF pages ≤5.
+2. Upload a **fictional** searchable PDF with a test email/phone or a printed PNG/JPEG. Confirm a masked finding appears and the document preview renders. Keep file size ≤8 MB. There is no fixed PDF page-count cap, but long or complex documents require more time and device memory.
 3. Select a finding, export the redacted file, open the **downloaded file**, and confirm the sensitive test string is no longer extractable or visible. Check the report: `FLAG`, `UNVERIFIED` and `SCOPED_CLEAR` have distinct meanings.
 4. Intentionally leave a synthetic secret unredacted and verify that the report does **not** claim a universal clean result.
 5. Try an unsupported `.docx` file and confirm the app rejects it rather than silently claiming successful processing. Handwriting, names, addresses, QR codes and complex formatting require manual review.

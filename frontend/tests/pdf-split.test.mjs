@@ -18,3 +18,12 @@ test('exactly eight pages are supported without splitting',async()=>{
  const pdf=await PDFDocument.create();for(let i=0;i<8;i++)pdf.addPage([200,200]);
  await assert.rejects(splitPdfLocally(new File([await pdf.save()],'eight.pdf',{type:'application/pdf'})),/already fits within the 8-page analysis limit/);
 });
+
+test('optional local splitting can handle more than fifty pages without a hard cap',async()=>{
+ const pdf=await PDFDocument.create();for(let i=0;i<51;i++)pdf.addPage([200,200]);
+ const input=new File([await pdf.save()],'fictional-51-pages.pdf',{type:'application/pdf'});
+ const parts=await splitPdfLocally(input);
+ assert.equal(parts.length,7);
+ const count=[];for(const part of parts)count.push((await PDFDocument.load(await part.arrayBuffer())).getPageCount());
+ assert.deepEqual(count,[8,8,8,8,8,8,3]);
+});
