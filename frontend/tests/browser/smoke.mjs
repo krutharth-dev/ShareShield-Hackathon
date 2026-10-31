@@ -206,7 +206,7 @@ try{
  });
  await page.getByLabel('Printed OCR language').selectOption('eng');
  await page.getByRole('button',{name:/Analyze pending files/}).click();
- await page.getByLabel('Preview page').locator('option').nth(7).waitFor({timeout:240000});
+ await page.getByLabel('Preview page').locator('option').nth(7).waitFor({state:'attached',timeout:240000});
  assert.equal(await page.getByLabel('Preview page').locator('option').count(),8,
   'Eight source pages must be available in one workspace');
  await page.getByLabel('Preview page').selectOption('7');
