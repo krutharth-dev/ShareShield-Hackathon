@@ -267,6 +267,12 @@ try{
  assert.equal(await judgeCard.count(),1,'One physical labelled Aadhaar field must produce one finding');
  assert.equal(await vidCard.count(),1,'VID is an independent category');
  assert.equal(await vidCard.locator('input[type="checkbox"]').isChecked(),false);
+ assert.equal(await vidCard.locator('input[type="checkbox"]').isDisabled(),true,'VID cannot be manually checked as a finding');
+ assert.ok(!(await page.getByLabel('Add findings from category').locator('option').allTextContents()).some(x=>x.trim()==='VIRTUAL ID'),'VID must not appear as a bulk-add category');
+ await page.getByRole('button',{name:'Select all',exact:true}).click();
+ assert.equal(await vidCard.locator('input[type="checkbox"]').isChecked(),false,'Select all must never select VID');
+ assert.equal(await judgeCard.locator('input[type="checkbox"]').isChecked(),true,'Aadhaar-labelled field remains selectable');
+ await page.getByRole('button',{name:'Clear selection'}).click();
  await judgeCard.locator('input[type="checkbox"]').check();
  await page.getByRole('button',{name:'Redact & verify export'}).click();
  await page.locator('.report-heading a[download]').waitFor({timeout:25000});

@@ -7,6 +7,7 @@ import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk,type ValidationProfile} from './detection';
 import {consolidateLocated} from './finding-dedup';
+import {isVirtualId} from './selection-policy';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriting';
@@ -246,10 +247,17 @@ export type Manual={page:number;box:Box};
 export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{},purpose:SharingPurpose='public'):Promise<Output>{
  const s=records.get(id);if(!s||Date.now()>s.analysis.expires)throw Error('Document session expired. Add the file again.');
  if(new Set(selected).size!==selected.length||selected.some(x=>!s.analysis.findings.some(f=>f.id===x)))throw Error('Invalid finding selection.');
+ if(selected.some(x=>s.analysis.findings.some(f=>f.id===x&&isVirtualId(f))))throw Error('VID cannot be selected as a redaction finding in ShareShield V2. Remove VID from selection and review separately.');
  if(manual.length>100)throw Error('Limit manual redactions to 100 regions.');
  if(s.text===undefined)validateManualRegions(manual,s.analysis.pages);
  const values=selected.map(x=>s.values.get(x)).filter((v):v is string=>v!==undefined);let output:Uint8Array;let mime:string;let extension:string;const checks:Check[]=[];let remaining=0,incomplete=false;
  const warnings=['SCOPED_CLEAR is limited to the listed checks. It is not a guarantee of anonymity.'];
+ const vidCount=s.analysis.findings.filter(isVirtualId).length;
+ if(vidCount){
+  incomplete=true;
+  warnings.push(vidCount+' VID candidate(s) were intentionally left out of finding selection. Unredacted VID is still potentially sensitive; manually review the actual export before any sharing.');
+  checks.push({name:'VID intentional retention',status:'incomplete',detail:'VID is not selectable in V2. '+vidCount+' VID occurrence(s) require a separate privacy decision; no automatic full clearance.'});
+ }
  if(selected.length===0&&manual.length===0){
    incomplete=true;
    warnings.push('No redactions were approved or applied. A document with zero detected findings cannot be automatically declared safe.');
