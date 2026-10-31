@@ -85,3 +85,19 @@ export function findUnrecognizedInkLines(inkLines:InkBox[],ocrWordBoxes:InkBox[]
   return covered/line.width<0.45;
  });
 }
+
+
+/** Use all OCR passes, not the first page-average score, when deciding which
+ * printed/handwritten lines remain unreadable. A confidence score is not proof
+ * of semantic correctness; uncertain regions still require visual review.
+ */
+export type OCRLocatedWord={text:string;confidence?:number;box:InkBox};
+export function findUnrecognizedInkLinesAcrossPasses(
+ inkLines:InkBox[],passes:readonly (readonly OCRLocatedWord[])[],nativePdfBoxes:readonly InkBox[]=[],
+ minimumWordConfidence=.65
+):InkBox[]{
+ const usable=[...nativePdfBoxes,...passes.flatMap(words=>words
+  .filter(word=>Number.isFinite(word.confidence)&&Number(word.confidence)>=minimumWordConfidence&&word.text.trim().length>0)
+  .map(word=>word.box))];
+ return findUnrecognizedInkLines(inkLines,usable);
+}

@@ -11,6 +11,19 @@ try{
  await page.goto(root,{waitUntil:'networkidle'});
  assert.equal(await page.getByRole('heading',{name:/A real workflow/}).count(),1,'Presentation page must describe the live demonstration');
  await page.getByRole('link',{name:'Launch guided demo'}).click();
+ assert.ok((await page.locator('.upload-zone').textContent())?.includes('no fixed PDF page limit'),'Upload UI must not claim a fixed PDF page cap');
+ assert.equal(await page.getByLabel('Printed OCR language').inputValue(),'eng+kan',
+  'The workspace must default to English + Kannada for mixed-language documents');
+ for(const code of ['eng','kan']){
+  const asset=await page.request.get(new URL('/ocr/'+code+'.traineddata.gz',root).toString());
+  assert.equal(asset.status(),200,code+' Tesseract traineddata must be served by the deployed build');
+  const bytes=await asset.body();
+  assert.ok(bytes.length>100000,code+' language data must not be the SPA fallback');
+  // HTTP servers may transparently decode .gz content, so do not require the gzip header.
+  assert.ok(!new TextDecoder().decode(bytes.subarray(0,96)).toLowerCase().includes('<!doctype html'),code+' must not serve SPA HTML');
+ }
+ console.log('PASS mixed-language default and packaged OCR language assets');
+
  await page.getByRole('region',{name:'Guided demonstration'}).waitFor({state:'visible',timeout:20000});
  assert.equal(await page.getByRole('region',{name:'Guided demonstration'}).count(),1,'Guided demo deep link must open tour');
  assert.equal(await page.getByRole('button',{name:'Load the demo PDF'}).count(),1,'Guided tour must offer a real synthetic sample');
@@ -115,7 +128,7 @@ try{
  // Exercise the existing synthetic printed PDF, source preview and actual
  // rasterized downloadable PDF. This does not validate handwritten accuracy.
  await page.getByRole('button',{name:/Clear workspace/}).click();
- const {PDFDocument,StandardFonts}=await import('pdf-lib');
+ const {PDFDocument,StandardFonts,PDFName}=await import('pdf-lib');
  const fixture=await PDFDocument.create(),font=await fixture.embedFont(StandardFonts.Helvetica);
  for(let i=0;i<2;i++){const p=fixture.addPage([595,420]);['FICTIONAL REVIEW SAMPLE '+(i+1),'Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: share the summary.'].forEach((line,j)=>p.drawText(line,{x:48,y:365-j*48,size:16,font}));}
  await page.locator('input[type="file"]').setInputFiles({name:'fictional-two-pages.pdf',mimeType:'application/pdf',buffer:Buffer.from(await fixture.save())});
@@ -146,7 +159,10 @@ try{
  console.log('PASS add, move, resize and delete manual region');
  await page.getByRole('button',{name:/Redact & verify export/}).click();
  await page.locator('.report').waitFor({timeout:90000});
- assert.ok(await page.locator('iframe[title*="Actual exported PDF"]').count()===1,'Actual exported PDF preview required');
+ await page.getByRole('region',{name:'Exported PDF page preview'}).waitFor({state:'visible',timeout:20000});
+ await page.getByRole('img',{name:'Rendered exported PDF page'}).waitFor({state:'visible',timeout:20000});
+ await page.locator('canvas[aria-label="Rendered exported PDF page"][data-rendered="true"]').waitFor({timeout:20000});
+ assert.equal(await page.getByRole('button',{name:'Next exported page'}).count(),1,'In-app PDF page navigation is required');
  const statusPdf=(await page.locator('.report-heading h2').textContent())?.trim();
  assert.equal(statusPdf,'FLAG','Known unselected High exposures must flag even if OCR fails');
  await page.getByRole('button',{name:'Select all',exact:true}).click();
@@ -179,4 +195,63 @@ try{
  assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
  await pdfTask.destroy();
  console.log('PASS browser PDF export blob is independently reopened without searchable text');
+
+ // Synthetic ten-page acceptance exceeds the old hard cap. Private ID scans stay out of GitHub.
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ const eight=await PDFDocument.create();
+ // Intentionally include source-only metadata and an attachment to prove that
+ // rasterized output discards hidden original data, not just visible pixels.
+ const privateMarker='FAKE_SOURCE_METADATA_SECRET_DO_NOT_RETAIN';
+ eight.setTitle(privateMarker);
+ await eight.attach(new TextEncoder().encode('FICTIONAL_ATTACHMENT_SECRET_MARKER'),'synthetic-hidden.txt',{
+  mimeType:'text/plain',description:'Synthetic export hygiene fixture'
+ });
+ for(let i=0;i<10;i++){
+  const p=eight.addPage([360,230]);
+  p.drawText('FICTIONAL ACADEMIC PAGE '+(i+1),{x:20,y:190,size:13,font});
+  p.drawText('Public subject: Computer Science',{x:20,y:150,size:12,font});
+  p.drawText('Email: fictional'+(i+1)+'@example.test',{x:20,y:110,size:11,font});
+ }
+ const withAttachment=Buffer.from(await eight.save());
+ const sourcePdf=await PDFDocument.load(withAttachment);
+ assert.ok(sourcePdf.catalog.lookup(PDFName.of('Names')),
+  'Fixture must include an embedded-file Names dictionary before export');
+ assert.equal(sourcePdf.getTitle(),privateMarker,'Fixture must contain private synthetic title metadata');
+ await page.locator('input[type="file"]').setInputFiles({
+  name:'synthetic-ten-page-academic.pdf',mimeType:'application/pdf',buffer:withAttachment
+ });
+ await page.getByLabel('Printed OCR language').selectOption('eng');
+ await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByLabel('Preview page').locator('option').nth(9).waitFor({state:'attached',timeout:240000});
+ assert.equal(await page.getByLabel('Preview page').locator('option').count(),10,
+  'All ten source pages must be available in one workspace');
+ await page.getByLabel('Preview page').selectOption('9');
+ assert.ok(await page.locator('.preview-area img').count()>0);
+ await page.getByRole('button',{name:'Redact & verify export'}).click();
+ await page.locator('.report-heading a[download]').waitFor({timeout:240000});
+ const hrefEight=await page.locator('.report-heading a[download]').getAttribute('href');
+ const bytesEight=await page.evaluate(async href=>{
+  const file=await (await fetch(href)).blob();
+  return await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onerror=()=>reject(reader.error);
+   reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+   reader.readAsDataURL(file);
+  });
+ },hrefEight);
+ const eightTask=getDocument({data:new Uint8Array(Buffer.from(bytesEight,'base64')),useSystemFonts:true});
+ const exportedEight=await eightTask.promise;
+ assert.equal(exportedEight.numPages,10,'Actual downloaded PDF must retain all ten pages');
+ const exportedBytes=Buffer.from(bytesEight,'base64');
+ const reconstructed=await PDFDocument.load(exportedBytes);
+ assert.ok(!reconstructed.catalog.lookup(PDFName.of('Names')),
+  'Rasterized export must not import the source PDF embedded-file Names catalog');
+ assert.notEqual(reconstructed.getTitle(),privateMarker,
+  'Rasterized export must discard the source PDF title metadata');
+ assert.equal(Object.keys((await exportedEight.getAttachments())??{}).length,0,
+  'PDF.js must not expose attachments in the redacted downloaded PDF');
+ await eightTask.destroy();
+ assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
+  'No approved masks must never lead to a cleared result');
+ console.log('PASS no fixed page cap: ten-page PDF analysis and reopened exported PDF');
 }finally{await page.close();await browser.close();}

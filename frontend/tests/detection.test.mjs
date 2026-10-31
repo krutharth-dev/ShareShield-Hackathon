@@ -62,3 +62,32 @@ test('Aadhaar label permits review despite uncertain OCR substitutions',()=>{
  const hits=detect('Your Aadhaar Number: 94OI 8O24 3O17');
  assert.ok(hits.some(x=>x.category==='AADHAAR_OCR_REVIEW'));
 });
+
+
+test('academic subject/course labels are not misclassified as personal names',()=>{
+ const sample=[
+  'Name of Subject/Course: Computer Science',
+  'Name of the Course: BSc Information Technology',
+  'Subject Name: Mathematics',
+  'Name of Subject: Physics',
+  'Course: Engineering',
+ ].join('\n');
+ assert.equal(detect(sample).filter(f=>f.category==='PERSON_NAME_REVIEW').length,0);
+});
+test('personal labels and relationship names remain reviewable with accurate source offsets',()=>{
+ const sample='Name: Fictional Student\nName of Student: Fictional Learner\nAccount Holder: Fictional Owner\nS/O Fictional Guardian';
+ const results=detect(sample).filter(f=>f.category==='PERSON_NAME_REVIEW');
+ assert.equal(results.length,4);
+ for(const hit of results)assert.equal(sample.slice(hit.start,hit.end),hit.value);
+});
+test('Kannada-labelled and mixed-script passwords are high-risk without unrelated prose matches',()=>{
+ const samples=['ಪಾಸ್‌ವರ್ಡ್: Demo_Only!2026','ಪಾಸ್ವರ್ಡ್: Test-9876','ಗುಪ್ತಪದ: Example@1234','ತಾತ್ಕಾಲಿಕ ಪಾಸ್‌ವರ್ಡ್: FakeKey456'];
+ for(const input of samples){
+  const hits=detect(input).filter(f=>f.category==='CREDENTIAL_OR_SECRET');
+  assert.equal(hits.length,1,'A labelled Kannada credential must be reviewable');
+  assert.equal(hits[0].risk,'CRITICAL');
+  assert.equal(input.slice(hits[0].start,hits[0].end),hits[0].value);
+ }
+ assert.equal(detect('ಪಾಸ್‌ವರ್ಡ್: [REDACTED]').filter(f=>f.category==='CREDENTIAL_OR_SECRET').length,0);
+ assert.equal(detect('ಸಾಮಾನ್ಯ ಮಾಹಿತಿಯ ಬಗ್ಗೆ ಚರ್ಚೆ.').filter(f=>f.category==='CREDENTIAL_OR_SECRET').length,0);
+});

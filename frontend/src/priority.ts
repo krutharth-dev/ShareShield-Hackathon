@@ -96,6 +96,10 @@ export function inferDocumentType(findings:readonly RankedFinding[]):string{
  if(findings.some(f=>/^(KANNADA_PARTY_|KANNADA_RESPONDENT_|KANNADA_CASE_REFERENCE_|LEGAL_CASE_REFERENCE)/.test(f.category)))return 'legal';
  if(findings.some(f=>/^(ACADEMIC_|STUDENT_)/.test(f.category)))return 'academic';return 'general';
 }
+/** Image ink not reliably read by OCR; keep separate from identified PII. */
+export function isUncertainOcrRegion(f:{category:string}):boolean{
+ return /^(UNREADABLE_TEXT_LINE_REVIEW|HANDWRITING_REVIEW)$/.test(f.category.toUpperCase());
+}
 export function requiresManualReview(f:{category:string;detection_confidence?:number}){
  return needsMandatoryReview(f.category)||f.category.endsWith('_REVIEW')||(f.detection_confidence!==undefined&&f.detection_confidence<.6);
 }

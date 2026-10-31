@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {priorityForCategory,needsMandatoryReview,sortByPriority,PRIORITY_LABELS} from '../src/priority.ts';
+import {priorityForCategory,needsMandatoryReview,sortByPriority,PRIORITY_LABELS,isUncertainOcrRegion} from '../src/priority.ts';
 
 test('category ranking retains exact 1–16 user-agreed priority order',()=>{
  const categories=[
@@ -43,4 +43,10 @@ test('unrecognized images remain mandatory manual review, not invented priority/
  ]);
  assert.deepEqual(sorted.map(f=>f.id),['aadhaar','email','face','ink']);
  assert.equal(priorityForCategory('unrecognized-new-category'),null);
+});
+
+test('unreadable OCR is distinct from Kannada personal-detail candidates',()=>{
+ assert.equal(isUncertainOcrRegion({category:'UNREADABLE_TEXT_LINE_REVIEW'}),true);
+ assert.equal(isUncertainOcrRegion({category:'KANNADA_PERSONAL_DETAIL_REVIEW'}),false);
+ assert.equal(isUncertainOcrRegion({category:'KANNADA_PARTY_IDENTITY_REVIEW'}),false);
 });
