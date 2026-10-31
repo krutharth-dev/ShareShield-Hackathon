@@ -3,6 +3,7 @@ import {ShieldCheck,ArrowLeft,ArrowRight,UploadCloud,FileText,ScanLine,Download,
 import {analyze,redact,forget,clearAll,syntheticFile,type Analysis,type Output,type Manual} from './processor';
 import {coverageCheck} from './clearance';
 import {ExportedPdfPreview} from './ExportedPdfPreview';
+import {nextUnresolvedFinding} from './review-navigation';
 import {rankGroups,requiresManualReview,isUncertainOcrRegion,PURPOSES,DEFAULT_CATEGORIES,type SharingPurpose,type Tier} from './priority';
 const UI_TEXT={
  en:{upload:'Drop documents here',analyze:'Analyze pending files',ocr:'Printed OCR language',ui:'Interface language',preview:'Document preview',mark:'Mark region',all:'Select all',clear:'Clear selection',redact:'Redact & verify export',remove:'Remove region',category:'Add findings from category',priority:'Review priority',mandatory:'Manual review required',unranked:'Unranked · review',queue:'Sorted by priority (1–16). Review every selected finding before export.',showPriorities:'Priorities',priorityTitle:'Sensitive information priorities',prioritySummary:'Numbers show candidates detected in this document, not proof that other information is absent.',showGroup:'View findings',showAll:'Show all findings',notFound:'0 candidates',selectedNotice:'No findings are preselected. Review each region before choosing what to redact.',manualGroup:'Unrecognized / manual review'},
@@ -15,6 +16,7 @@ export default function Workspace(){
  const [purpose,setPurpose]=useState<SharingPurpose>('public'),[guideOpen,setGuideOpen]=useState(false),[guideTopic,setGuideTopic]=useState('priorities'),[demoOpen,setDemoOpen]=useState(()=>new URLSearchParams(window.location.search).get('demo')==='1');
  const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState(''),[busy,setBusy]=useState(false),[lang,setLang]=useState('eng+kan'),[page,setPage]=useState(0),[drag,setDrag]=useState(false),[manualMode,setManualMode]=useState(false),[start,setStart]=useState<{x:number;y:number}|null>(null),[end,setEnd]=useState<{x:number;y:number}|null>(null),[notice,setNotice]=useState('');
  const input=useRef<HTMLInputElement>(null);const area=useRef<HTMLDivElement>(null);const chosen=entries.find(e=>e.id===active)??entries[0];
+ const reviewCursor=useRef<{fileId:string;findingId:string}|null>(null);
  const update=(id:string,patch:Partial<Entry>)=>setEntries(es=>es.map(e=>e.id===id?{...e,...patch}:e));
  useEffect(()=>()=>clearAll(),[]);
  useEffect(()=>{if(!prioritiesOpen)return;const esc=(event:KeyboardEvent)=>{if(event.key==='Escape')setPrioritiesOpen(false);};window.addEventListener('keydown',esc);return()=>window.removeEventListener('keydown',esc);},[prioritiesOpen]);
@@ -27,8 +29,10 @@ export default function Workspace(){
  async function apply(){if(!chosen?.analysis)return;const entry=chosen;setBusy(true);update(entry.id,{error:undefined,output:undefined});try{const output=await redact(entry.analysis!.file_id,entry.selected,entry.manual,s=>update(entry.id,{status:s}),purpose);update(entry.id,{output,status:output.report.status==='SCOPED_CLEAR'?'Scoped checks passed':output.report.status==='FLAG'?'Exposure detected — revise redactions':'Not cleared — review required'});}catch(e){update(entry.id,{error:e instanceof Error?e.message:'Redaction failed',status:'Needs attention'});}setBusy(false);}
  function focusNextUnresolved(){
   if(!chosen?.analysis)return;
-  const finding=[...(coverage?.missingHigh??[]),...(coverage?.unresolvedReview??[])].find(f=>f.boxes.length>0);
+  const previousId=reviewCursor.current?.fileId===chosen.analysis.file_id?reviewCursor.current.findingId:undefined;
+  const finding=nextUnresolvedFinding([...priorityOrdered,...ocrReviewRegions],[...(coverage?.missingHigh??[]),...(coverage?.unresolvedReview??[])],previousId);
   if(!finding){setNotice('No localized unresolved finding was available. Inspect the exported pages and manually mark missed regions.');return;}
+  reviewCursor.current={fileId:chosen.analysis.file_id,findingId:finding.id};
   setPage(finding.page);
   setPriorityFilter(isUncertainOcrRegion(finding)?'manual':finding.category);
   setShowUncertainReview(true);
@@ -97,3 +101,4 @@ export default function Workspace(){
  {guideOpen&&<div className="priority-backdrop"><section role="dialog" aria-modal="true" aria-label="AI Guide" className="priority-dialog"><header className="priority-dialog-header"><h2>AI GUIDE</h2><button autoFocus onClick={()=>setGuideOpen(false)} aria-label="Close AI Guide"><X/></button></header><p>Local rule-based guide · no generative AI or paid API</p><nav className="guide-topics">{Object.keys(guides).map(topic=><button key={topic} aria-pressed={guideTopic===topic} onClick={()=>setGuideTopic(topic)}>{topic}</button>)}</nav><p className="guide-answer">{guides[guideTopic]}</p><p>{findings.length} current findings · {groups.filter(g=>g.mandatory).reduce((n,g)=>n+g.findings.length,0)} High-priority occurrences · {chosen?.selected.length??0} selected.</p></section></div>}
  <footer className="app-footer"><span>ShareShield / Team Kalavidharu</span><span>Assisted privacy review. No guarantee of complete detection.</span></footer></main></div>
 }
+
