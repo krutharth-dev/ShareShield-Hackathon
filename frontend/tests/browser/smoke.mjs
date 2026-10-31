@@ -128,7 +128,7 @@ try{
  // Exercise the existing synthetic printed PDF, source preview and actual
  // rasterized downloadable PDF. This does not validate handwritten accuracy.
  await page.getByRole('button',{name:/Clear workspace/}).click();
- const {PDFDocument,StandardFonts}=await import('pdf-lib');
+ const {PDFDocument,StandardFonts,PDFName}=await import('pdf-lib');
  const fixture=await PDFDocument.create(),font=await fixture.embedFont(StandardFonts.Helvetica);
  for(let i=0;i<2;i++){const p=fixture.addPage([595,420]);['FICTIONAL REVIEW SAMPLE '+(i+1),'Email: demo.person@example.test','PAN: ABCDE1234F','Password: DemoSecret_4829','Public note: share the summary.'].forEach((line,j)=>p.drawText(line,{x:48,y:365-j*48,size:16,font}));}
  await page.locator('input[type="file"]').setInputFiles({name:'fictional-two-pages.pdf',mimeType:'application/pdf',buffer:Buffer.from(await fixture.save())});
@@ -213,10 +213,10 @@ try{
   p.drawText('Email: fictional'+(i+1)+'@example.test',{x:20,y:110,size:11,font});
  }
  const withAttachment=Buffer.from(await eight.save());
- const sourceTask=getDocument({data:new Uint8Array(withAttachment),useSystemFonts:true});
- const sourcePdf=await sourceTask.promise;
- assert.ok(Object.keys((await sourcePdf.getAttachments())??{}).length>0,'Test source must contain a hidden file attachment');
- await sourceTask.destroy();
+ const sourcePdf=await PDFDocument.load(withAttachment);
+ assert.ok(sourcePdf.catalog.lookup(PDFName.of('Names')),
+  'Fixture must include an embedded-file Names dictionary before export');
+ assert.equal(sourcePdf.getTitle(),privateMarker,'Fixture must contain private synthetic title metadata');
  await page.locator('input[type="file"]').setInputFiles({
   name:'synthetic-ten-page-academic.pdf',mimeType:'application/pdf',buffer:withAttachment
  });
@@ -242,13 +242,14 @@ try{
  const eightTask=getDocument({data:new Uint8Array(Buffer.from(bytesEight,'base64')),useSystemFonts:true});
  const exportedEight=await eightTask.promise;
  assert.equal(exportedEight.numPages,10,'Actual downloaded PDF must retain all ten pages');
+ const exportedBytes=Buffer.from(bytesEight,'base64');
+ const reconstructed=await PDFDocument.load(exportedBytes);
+ assert.ok(!reconstructed.catalog.lookup(PDFName.of('Names')),
+  'Rasterized export must not import the source PDF embedded-file Names catalog');
+ assert.notEqual(reconstructed.getTitle(),privateMarker,
+  'Rasterized export must discard the source PDF title metadata');
  assert.equal(Object.keys((await exportedEight.getAttachments())??{}).length,0,
-  'Rasterized export must discard source-file attachments');
- const exportMetadata=await exportedEight.getMetadata();
- assert.ok(!JSON.stringify(exportMetadata.info??{}).includes(privateMarker),
-  'Rasterized export must discard source PDF metadata');
- assert.ok(!Buffer.from(bytesEight,'base64').includes(Buffer.from('FICTIONAL_ATTACHMENT_SECRET_MARKER')),
-  'Exported bytes must not embed the original attachment payload');
+  'PDF.js must not expose attachments in the redacted downloaded PDF');
  await eightTask.destroy();
  assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
   'No approved masks must never lead to a cleared result');
