@@ -6,13 +6,14 @@
 export type Located={id:string;page:number;category:string;boxes:{x:number;y:number;width:number;height:number}[];
  detection_confidence:number;ocr_confidence?:number;reason:string};
 const group=(s:string)=>{
+ if(s==='AADHAAR_NUMBER_REGION_REVIEW')return 'fallback';
  if(s==='VIRTUAL_ID'||s==='AADHAAR_VIRTUAL_ID')return 'virtual-id';
  if(s.startsWith('AADHAAR')||s==='JUDGE_AADHAAR_FIELD_16')return 'aadhaar';
  if(s==='INDIAN_MOBILE'||s==='MOBILE_NUMBER')return 'mobile';
  if(s.startsWith('BANK_ACCOUNT'))return 'bank-account';
  if(s.startsWith('PAN_'))return 'pan';
  if(s==='EMAIL')return 'email';
- return s==='AADHAAR_NUMBER_REGION_REVIEW'?'fallback':null;
+ return null;
 };
 const digits=(s:string)=>[...s].map(ch=>{
  const c=ch.codePointAt(0)!;return c>=0xce6&&c<=0xcef?String(c-0xce6):c>=0x966&&c<=0x96f?String(c-0x966):ch;

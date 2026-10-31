@@ -6,10 +6,10 @@ const pages=[
  'ಆಧಾರ್ ಸಂಖ್ಯೆ: ೧೨೩೪ ೫೬೭೮ ೯೦೧೨\nಪ್ರತಿವಾದಿ: ಮಾದರಿ ಹೆಸರು\nಮರುಮುದ್ರಣ Aadhaar: 1234 5678 9012'
 ];
 test('Aadhaar review must retain repeated candidates across page boundaries and scripts',()=>{
- const findings=pages.map((p,page)=>detect(p).filter(f=>f.category.startsWith('AADHAAR')).map(f=>({...f,page}))).flat();
+ const findings=pages.map((p,page)=>detect(p).filter(f=>f.category.startsWith('AADHAAR')||f.category==='VIRTUAL_ID').map(f=>({...f,page}))).flat();
  assert.ok(findings.filter(f=>f.value.includes('1234 5678 9012')).length>=2);
  assert.ok(findings.some(f=>/[೦-೯]/u.test(f.value)));
- assert.ok(findings.some(f=>f.category==='AADHAAR_VIRTUAL_ID'));
+ assert.ok(findings.some(f=>f.category==='VIRTUAL_ID'));
  assert.ok(findings.some(f=>f.page===1));
  for(const f of findings)assert.equal(pages[f.page].slice(f.start,f.end),f.value);
 });

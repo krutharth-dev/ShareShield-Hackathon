@@ -180,12 +180,14 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // De-duplicate the underlying source findings before they reach either the
  // priority list or the redaction/clearance engine.
  const pageStart=a.findings.findIndex(f=>f.page===n-1);
- const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values);
- a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
- for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
- if(consolidated.disagreements){
-   s.ocrReviewRequired=true;
-   a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting Aadhaar-like OCR reading(s) require visual review.');
+ if(pageStart>=0){
+  const consolidated=consolidateLocated(a.findings.slice(pageStart),s.values);
+  a.findings.splice(pageStart,a.findings.length-pageStart,...consolidated.findings);
+  for(const duplicateId of consolidated.removedIds){s.values.delete(duplicateId);s.textSpans.delete(duplicateId);}
+  if(consolidated.disagreements){
+    s.ocrReviewRequired=true;
+    a.warnings.push('Page '+n+': '+consolidated.disagreements+' conflicting Aadhaar-like OCR reading(s) require visual review.');
+  }
  }
  s.tokens.push(tokens);if(bestOcrConfidence<.6&&ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: low OCR confidence across available passes; manual review required.`);
  if(!text.trim()&&!ocrPasses.some(pass=>pass.text.trim()))a.warnings.push(`Page ${n}: no readable text detected; inspect the preview manually.`);
