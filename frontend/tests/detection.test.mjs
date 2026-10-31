@@ -13,7 +13,7 @@ test('email is not duplicated as a UPI handle',()=>{assert.deepEqual(detect('dem
 test('mixed script context preserves identifier detection',()=>{assert.ok(detect('ಖಾತೆ: 123456789012').some(x=>x.category==='BANK_ACCOUNT_CANDIDATE'));assert.ok(detect('खाता: 123456789012').some(x=>x.category==='BANK_ACCOUNT_CANDIDATE'));});
 test('FLAG precedes incomplete checks; missing checks never clear',()=>{assert.equal(verificationStatus(1,true),'FLAG');assert.equal(verificationStatus(0,true),'UNVERIFIED');assert.equal(verificationStatus(0,false),'SCOPED_CLEAR');});
 
-test('detects Aadhaar virtual ID separately',()=>{assert.ok(detect('VID : 9107 2702 3707 5395').some(x=>x.category==='AADHAAR_VIRTUAL_ID'));});
+test('detects Aadhaar virtual ID separately',()=>{assert.ok(detect('VID : 9107 2702 3707 5395').some(x=>x.category==='VIRTUAL_ID'));});
 test('detects enrolment identifier',()=>{assert.ok(detect('Enrolment No.: 0000/00593/24474').some(x=>x.category==='ENROLMENT_NUMBER'));});
 test('reviews names and addresses in printed OCR lines',()=>{
  const f=detect('To\nSample Person\nS/O Fictional Guardian\nNo 106 Example House\n3rd Main 3rd Cross\nNear Sample Landmark');
@@ -90,4 +90,29 @@ test('Kannada-labelled and mixed-script passwords are high-risk without unrelate
  }
  assert.equal(detect('ಪಾಸ್‌ವರ್ಡ್: [REDACTED]').filter(f=>f.category==='CREDENTIAL_OR_SECRET').length,0);
  assert.equal(detect('ಸಾಮಾನ್ಯ ಮಾಹಿತಿಯ ಬಗ್ಗೆ ಚರ್ಚೆ.').filter(f=>f.category==='CREDENTIAL_OR_SECRET').length,0);
+});
+
+test('judge profile distinguishes 16-digit Aadhaar-labelled field, VID, bank and student IDs',()=>{
+ const sample='Aadhaar Number: 1234 5678 9012 3456\nVID: 1234 5678 9012 3456\nBank Account: 1234567890123456\nStudent ID: 1234567890123456';
+ const hits=detect(sample,'judge');
+ const judge=hits.filter(f=>f.category==='JUDGE_AADHAAR_FIELD_16'),vid=hits.filter(f=>f.category==='VIRTUAL_ID');
+ assert.equal(judge.length,1);
+ assert.equal(vid.length,1);
+ assert.equal(sample.slice(judge[0].start,judge[0].end),judge[0].value);
+ assert.equal(sample.slice(vid[0].start,vid[0].end),vid[0].value);
+ assert.notEqual(judge[0].start,vid[0].start);
+ assert.equal(hits.filter(f=>f.category==='INDIAN_MOBILE').length,0);
+});
+test('judge mode keeps official 12-digit Aadhaar for separate manual review',()=>{
+ const hits=detect('Aadhaar: 1234 5678 9012','judge');
+ assert.ok(hits.some(f=>f.category==='AADHAAR_STANDARD_12_REVIEW'));
+ assert.ok(!hits.some(f=>f.category==='JUDGE_AADHAAR_FIELD_16'));
+});
+test('16-digit grouped Aadhaar does not also generate 12-digit Aadhaar findings',()=>{
+ const hits=detect('Aadhaar Number: 1234 5678 9012 3456','judge');
+ assert.equal(hits.filter(f=>f.category==='AADHAAR_STANDARD_12_REVIEW').length,0);
+});
+test('phone patterns must not extract substrings from invalid-length or VID fields',()=>{
+ const hits=detect('Mobile: +91 9876543210\nPhone: 987654321\nPhone: 98765432101\nVID: 9876543210987654');
+ assert.equal(hits.filter(f=>f.category==='INDIAN_MOBILE').length,1);
 });

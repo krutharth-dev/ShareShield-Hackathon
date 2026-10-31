@@ -5,7 +5,7 @@ import {priorityForCategory,needsMandatoryReview,sortByPriority,PRIORITY_LABELS,
 test('category ranking retains exact 1–16 user-agreed priority order',()=>{
  const categories=[
   'AADHAAR_CANDIDATE','PAN_CANDIDATE','CREDENTIAL_OR_SECRET',
-  'BANK_ACCOUNT_CANDIDATE','AADHAAR_VIRTUAL_ID','PASSPORT_NUMBER',
+  'BANK_ACCOUNT_CANDIDATE','VIRTUAL_ID','PASSPORT_NUMBER',
   'UPI_ID','VOTER_ID','DRIVING_LICENCE_NUMBER','STUDENT_OR_EMPLOYEE_ID',
   'DATE_OF_BIRTH','INDIAN_MOBILE','EMAIL','KANNADA_ADDRESS_REVIEW',
   'PERSON_NAME_REVIEW','KANNADA_CASE_REFERENCE_REVIEW'
@@ -49,4 +49,9 @@ test('unreadable OCR is distinct from Kannada personal-detail candidates',()=>{
  assert.equal(isUncertainOcrRegion({category:'UNREADABLE_TEXT_LINE_REVIEW'}),true);
  assert.equal(isUncertainOcrRegion({category:'KANNADA_PERSONAL_DETAIL_REVIEW'}),false);
  assert.equal(isUncertainOcrRegion({category:'KANNADA_PARTY_IDENTITY_REVIEW'}),false);
+});
+
+test('judge-labelled Aadhaar and VID occupy distinct priority tiers',()=>{
+ assert.equal(priorityForCategory('JUDGE_AADHAAR_FIELD_16'),1);
+ assert.equal(priorityForCategory('VIRTUAL_ID'),5);
 });

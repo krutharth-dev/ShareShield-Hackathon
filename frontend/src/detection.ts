@@ -3,7 +3,8 @@ export type Candidate = {category:string;value:string;start:number;end:number;ri
 const D=[[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
 const P=[[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
 export function validAadhaar(value:string){const s=value.replace(/\D/g,'');let c=0;if(!/^[2-9]\d{11}$/.test(s))return false;[...s].reverse().forEach((v,i)=>{c=D[c][P[i%8][Number(v)]]});return c===0;}
-export function detect(text:string):Candidate[]{
+export type ValidationProfile='standard'|'judge';
+export function detect(text:string,profile:ValidationProfile='standard'):Candidate[]{
  const found:Candidate[]=[];
  const patterns:[string,RegExp,Risk,number,string,number?][]=[
  ['BLOOD_GROUP',/(?:blood\s*(?:group|type)|ರಕ್ತದ?\s*ಗುಂಪು)\s*[:=\-]?\s*((?:AB|A|B|O)\s*(?:[+−-]|positive|negative))(?![A-Za-z])/gi,'MEDIUM',.96,'Explicit blood-group label, not an academic grade',1],
@@ -32,7 +33,7 @@ export function detect(text:string):Candidate[]{
  ['CREDENTIAL_OR_SECRET',/(?:ತಾತ್ಕಾಲಿಕ[ \t]+)?(?:ಪಾಸ್[\u200c\u200d]?[ \t]*ವರ್ಡ್|ಪಾಸ್ವರ್ಡ್|ಗುಪ್ತ[ \t]*ಪದ|ರಹಸ್ಯ[ \t]*ಪದ)[ \t]*(?:\(ಸಿಂಥೆಟಿಕ್\))?[ \t]*[:：=][ \t]*["']?([^\s"'\r\n]{4,100})/gu,'CRITICAL',.94,'Explicit Kannada password or secret label; review source content',1],
  ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ\s*ದಿನಾಂಕ|ಹುಟ್ಟಿದ\s*ದಿನಾಂಕ|जन्म तिथि)\s*[:：=\-]?\s*([0-9०-९೦-೯]{1,4}[/.\-][0-9०-९೦-೯]{1,2}[/.\-][0-9०-९೦-೯]{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label; supports Indian scripts',1],
   ['STUDENT_OR_EMPLOYEE_ID',/(?:\b(?:student\s*(?:application\s*)?id|employee\s*id|USN|roll\s*(?:no|number))|ವಿದ್ಯಾರ್ಥಿ(?:ಯ)?\s*ಗುರುತಿನ\s*ಸಂಖ್ಯೆ)\s*[:#=-]?\s*([A-Z0-9-]{4,30})/gi,'HIGH',.85,'Explicit institutional identifier label in English or Kannada',1],
- ['AADHAAR_VIRTUAL_ID',/\b(?:VID|virtual\s+(?:identification\s+)?id)\s*[:#-]?\s*((?:\d[ -]?){15}\d)(?!\d)/gi,'HIGH',.97,'16-digit Aadhaar virtual identifier; redact separately from Aadhaar',1],
+ ['VIRTUAL_ID',/\b(?:VID|virtual\s+(?:identification\s+)?id)\s*[:#-]?\s*((?:\d[ -]?){15}\d)(?!\d)/gi,'HIGH',.97,'16-digit Aadhaar virtual identifier; redact separately from Aadhaar',1],
  ['ENROLMENT_NUMBER',/\b(?:enrolment|enrollment)\s*(?:no|number)\.?\s*[:#-]?\s*(\d{4}\s*\/\s*\d{5}\s*\/\s*\d{5})/gi,'HIGH',.93,'Aadhaar enrolment identifier',1],
   ['PERSON_NAME_REVIEW',/(?:^|\n)[ \t]*(?:(?:student[ \t]+name|full[ \t]+name|applicant[ \t]+name|name[ \t]+of[ \t]+(?:student|candidate|parent|guardian)|name|account[ \t]+holder|father(?:'s)?[ \t]+name|mother(?:'s)?[ \t]+name|parent(?:'s)?[ \t]+name|guardian(?:'s)?[ \t]+name)[ \t]*[:=-][ \t]*|[SDWC]\/O[ \t]*[:=-]?[ \t]*)([^\r\n]{4,65})/gim,'HIGH',.65,'Explicit personal-name label or S/O-D/O relationship; manual identity review',1],
  ['ADDRESSEE_REVIEW',/(?:^|\n)\s*To\s*\n\s*([^\n]{4,65})/gim,'HIGH',.62,'Addressee line; review manually',1],
@@ -41,6 +42,11 @@ export function detect(text:string):Candidate[]{
  ];
  for(const [category,re,risk,confidence,reason,group] of patterns)for(const m of text.matchAll(re)){const value=m[group??0];const start=m.index!+(group?m[0].lastIndexOf(value):0);if(/^\s*\[REDACTED\]\s*$/i.test(value))continue;
  if(category==='POSTAL_CODE_REVIEW'&&!/(?:\bpin(?:\s*code)?|\bpostal\s*code|\bpostcode)\s*[:=-]?\s*$/i.test(text.slice(Math.max(0,start-40),start)))continue;
+ if(category==='INDIAN_MOBILE'){
+  const lineStart=text.lastIndexOf('\n',start-1)+1;
+  const label=text.slice(lineStart,start).trim();
+  if(/(?:\bVID\b|virtual\s*id|aadha(?:ar|r)?|aadhar|bank\s*account|account\s*(?:no|number)|ಖಾತೆ|ಆಧಾರ್|ಆಧಾರ)\s*[:#=\-]?\s*$/iu.test(label))continue;
+ }
  if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
 
 
@@ -173,8 +179,21 @@ export function detect(text:string):Candidate[]{
      text.slice(start,end),start,'HIGH',.55,
      'Potential respondent and multi-line address after versus; confirm against page pixels');
  }
+ // Experimental judge rule: NOT the actual UIDAI 12-digit Aadhaar standard.
+ if(profile==='judge'){
+  const judgeField=/(?:\b(?:aadhaar|aadhar|adhaar)\b|आधार|ಆಧಾರ|ಆಧಾರ್)[ \t]*(?:(?:card[ \t]*)?(?:number|no\.?|num|ಸಂಖ್ಯೆ))?[ \t]*[:=#.\-]?[ \t]*((?:[0-9०-९೦-೯]{4}[ \t-]?){3}[0-9०-९೦-೯]{4})(?![0-9०-९೦-೯])/giu;
+  for(const m of text.matchAll(judgeField)){
+   const value=m[1],start=m.index!+m[0].lastIndexOf(value);
+   const after=text.slice(start+value.length).split('\n')[0];
+   if(/^[ \t-]*[0-9०-९೦-೯]/u.test(after))continue;
+   const preceding=text.slice(text.lastIndexOf('\n',m.index!)+1,m.index!);
+   if(/(?:\bVID\b|virtual\s*identif(?:ication)?\s*id)\s*[:=#.\-]?\s*$/iu.test(preceding))continue;
+   found.push({category:'JUDGE_AADHAAR_FIELD_16',value,start,end:start+value.length,risk:'HIGH',
+    detection_confidence:.75,reason:'Experimental judge profile: 16-digit Aadhaar-labelled field, NOT an official UIDAI Aadhaar number'});
+  }
+ }
  const labelledAadhaarDigits=new Set<string>();
- for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);const lineStart=text.lastIndexOf('\n',m.index!)+1;const context=text.slice(Math.max(lineStart,m.index!-90),m.index!);const locallyLabelled=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ)/iu.test(context);if(locallyLabelled)labelledAadhaarDigits.add(m[0].replace(/\D/g,''));if(valid||locallyLabelled||labelledAadhaarDigits.has(m[0].replace(/\D/g,'')))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
+ for(const m of text.matchAll(/(?<!\d)(?:\d[ -]?){11}\d(?!\d)/g)){const valid=validAadhaar(m[0]);if(/^[ \t._:\/-]*[0-9०-९೦-೯]/u.test(text.slice(m.index!+m[0].length).split('\n')[0]))continue;const lineStart=text.lastIndexOf('\n',m.index!)+1;const context=text.slice(Math.max(lineStart,m.index!-90),m.index!);const locallyLabelled=/(?:aadha(?:ar|r)?|aadhar|uidai|आधार|ಆಧಾರ್|ಆಧಾರ)/iu.test(context);if(locallyLabelled)labelledAadhaarDigits.add(m[0].replace(/\D/g,''));if(valid||locallyLabelled||labelledAadhaarDigits.has(m[0].replace(/\D/g,'')))found.push({category:valid?'AADHAAR_CANDIDATE':'AADHAAR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:valid?.94:.45,reason:valid?'Verhoeff checksum passed; identity not verified':'Aadhaar label but checksum failed; review possible OCR error'});}
 
  // Review 4-4-4 groups even with OCR separators, Kannada/Devanagari digits,
  // or an unreliable Aadhaar checksum. This intentionally does not authenticate IDs.
@@ -186,7 +205,7 @@ export function detect(text:string):Candidate[]{
  const numberGroup=/(?<![0-9०-९೦-೯])(?:[0-9०-९೦-೯]{4}[\s._:/\-]{0,6}){2}[0-9०-९೦-೯]{4}(?![0-9०-९೦-೯])/gu;
  for(const m of text.matchAll(numberGroup)){
    const digit=m[0].replace(/[०-९೦-೯]/gu,asciiDigit).replace(/\D/g,'');
-   if(digit.length!==12)continue;
+   if(digit.length!==12||/^[ \t._:\/-]*[0-9०-९೦-೯]/u.test(text.slice(m.index!+m[0].length).split('\n')[0]))continue;
    const valid=validAadhaar(digit);
    const hereStart=text.lastIndexOf('\n',m.index!)+1;
    const hereEnd=text.indexOf('\n',m.index!);
@@ -204,6 +223,10 @@ export function detect(text:string):Candidate[]{
      if(found.some(f=>f.start<=m.index!&&f.end>=m.index!+m[0].length&&f.category.startsWith('AADHAAR')))continue;
      found.push({category:'AADHAAR_OCR_REVIEW',value:m[0],start:m.index!,end:m.index!+m[0].length,risk:'HIGH',detection_confidence:.4,reason:'Possible Aadhaar digits distorted by OCR. Verify exact pixels manually.'});
    }
+ }
+ if(profile==='judge')for(const f of found)if(f.category==='AADHAAR_CANDIDATE'||f.category==='AADHAAR_REVIEW'){
+  f.category='AADHAAR_STANDARD_12_REVIEW';
+  f.reason='Official 12-digit Aadhaar candidate: experimental 16-digit demo rule does not make this safe. Review manually.';
  }
  return found.sort((a,b)=>a.start-b.start);
 }
