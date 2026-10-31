@@ -8,7 +8,7 @@ import {createWorker,type Worker} from 'tesseract.js';
 import {detect,masked,verificationStatus,type Candidate,type Risk} from './detection';
 import {findFaces,findQrCodes} from './faces';
 import {readDocx,createTextOnlyDocx} from './docx';
-import {findInkLineBoxes,findUnrecognizedInkLines} from './handwriting';
+import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriting';
 import {qrExportStatus,validateManualRegions} from './verification-policy';
 import {enhanceCanvas} from './preprocessing';
 GlobalWorkerOptions.workerSrc=pdfWorker;
@@ -120,8 +120,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  // Use per-word confidence across all passes and any extractable PDF text.
   // The first pass's low page average must not classify already-readable lines
   // as unreadable. Low-confidence words never count as adequate coverage.
-  const dependableBoxes=[...tokens.map(t=>t.box),...ocrPasses.flatMap(p=>p.tokens.filter(t=>(t.confidence??0)>=.65).map(t=>t.box))];
-  const reviewRows=findUnrecognizedInkLines(inkRows,dependableBoxes);
+  const reviewRows=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),tokens.map(t=>t.box));
  if(reviewRows.length){
    for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
    a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
