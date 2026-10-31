@@ -11,6 +11,8 @@ import {readDocx,createTextOnlyDocx} from './docx';
 import {findInkLineBoxes,findUnrecognizedInkLinesAcrossPasses} from './handwriting';
 import {qrExportStatus,validateManualRegions} from './verification-policy';
 import {enhanceCanvas} from './preprocessing';
+import {redactSelectedSpans,type TextSpan} from './text-redaction';
+import {pdfTextBoundingBox} from './pdf-text-geometry';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -21,7 +23,7 @@ export type Report={status:'FLAG'|'UNVERIFIED'|'SCOPED_CLEAR';checks:Check[];war
 export type Analysis={file_id:string;filename:string;kind:string;findings:Finding[];pages:PageView[];warnings:string[];language:string;expires:number};
 export type Output={url:string;filename:string;report:Report};
 type Token={text:string;start:number;end:number;box:Box;confidence?:number};
-type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
+type Stored={analysis:Analysis;bytes:Uint8Array;values:Map<string,string>;textSpans:Map<string,TextSpan>;tokens:Token[][];text?:string;outputs:string[];visionIncomplete:boolean;multilingualReviewRequired:boolean;ocrReviewRequired:boolean};
 const records=new Map<string,Stored>();
 const LIMIT=8*1024*1024,PIXELS=12_000_000,TTL=15*60_000;
 const nextFrame=()=>new Promise<void>(r=>setTimeout(r,0));
@@ -31,10 +33,10 @@ async function render(pdf:PDFDocumentProxy,n:number){const page=await pdf.getPag
 async function openPdf(bytes:Uint8Array){return getDocument({data:bytes.slice(),stopAtErrors:true,useSystemFonts:true}).promise;}
 async function ocrWorker(lang:string,progress:(s:string)=>void){return createWorker(lang.includes('+')?lang.split('+'):lang,1,{workerPath:'/ocr/worker.min.js',corePath:'/ocr',langPath:'/ocr',workerBlobURL:false,cacheMethod:'none',logger:m=>{if(m.status)progress(`OCR · ${m.status} ${Math.round((m.progress??0)*100)}%`);}});}
 async function ocr(c:HTMLCanvasElement,worker:Worker){const r=await worker.recognize(c,{}, {blocks:true,text:true});const tokens:Token[]=[];let text='';for(const block of r.data.blocks??[])for(const para of block.paragraphs)for(const line of para.lines){for(const w of line.words){const start=text.length;text+=w.text+' ';tokens.push({text:w.text,start,end:start+w.text.length,box:{x:w.bbox.x0,y:w.bbox.y0,width:w.bbox.x1-w.bbox.x0,height:w.bbox.y1-w.bbox.y0},confidence:w.confidence/100});}text+='\n';}return {text:text||r.data.text,tokens,confidence:r.data.confidence/100};}
-function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:Map<string,string>){
+function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:Map<string,string>,textSpans?:Map<string,TextSpan>){
  return candidates.map(f=>{
    const matches=tokens.filter(t=>t.end>f.start&&t.start<f.end);
-   const id=crypto.randomUUID();values.set(id,f.value);
+   const id=crypto.randomUUID();values.set(id,f.value);textSpans?.set(id,{start:f.start,end:f.end});
    const scores=matches.flatMap(t=>t.confidence===undefined?[]:[t.confidence]);
    let boxes=matches.map(t=>t.box);
    // Treat a multi-line legal party/address as one complete visual region,
@@ -50,7 +52,7 @@ function makeFindings(candidates:Candidate[],tokens:Token[],page:number,values:M
      ocr_confidence:scores.length?Math.min(...scores):undefined,preview:masked(f.value),reason:f.reason,page,boxes};
  });
 }
-export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();records.delete(id);}}
+export function forget(id:string){const s=records.get(id);if(s){s.analysis.pages.forEach(p=>URL.revokeObjectURL(p.url));s.outputs.forEach(u=>URL.revokeObjectURL(u));s.bytes.fill(0);s.values.clear();s.textSpans.clear();records.delete(id);}}
 export function clearAll(){for(const id of records.keys())forget(id);}
 export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=>{}):Promise<Analysis>{
  if(!['eng','hin','kan','eng+kan','eng+hin+kan'].includes(lang))throw Error('Unsupported OCR language.');
@@ -63,14 +65,14 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(['jpg','jpeg'].includes(kind)&&!(bytes[0]===255&&bytes[1]===216&&bytes[2]===255))throw Error('The file signature does not match JPEG.');
  if(kind==='docx'&&!(bytes[0]===80&&bytes[1]===75&&bytes[2]===3&&bytes[3]===4))throw Error('DOCX must be a valid Word ZIP container.');
  const a:Analysis={file_id:crypto.randomUUID(),filename:file.name,kind,findings:[],pages:[],warnings:['Detection can miss sensitive content. Review every page. Names, addresses, QR codes and handwriting require manual review.'],language:lang,expires:Date.now()+TTL};
- const s:Stored={analysis:a,bytes,values:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
+ const s:Stored={analysis:a,bytes,values:new Map(),textSpans:new Map(),tokens:[],outputs:[],visionIncomplete:false,multilingualReviewRequired:false,ocrReviewRequired:false};let worker:Worker|undefined,pdf:PDFDocumentProxy|undefined;
  try{
  if(kind==='txt'||kind==='csv'||kind==='docx'){
  const text=kind==='docx'?await readDocx(bytes):new TextDecoder('utf-8',{fatal:true}).decode(bytes);
  if(text.includes('\0'))throw Error('Binary content is not supported as text.');if(text.length>500_000)throw Error('Text is limited to 500,000 characters.');
  s.text=text;
  if(/[\u0C80-\u0CFF]/u.test(text)){s.multilingualReviewRequired=true;a.warnings.push('Kannada script detected: identity and legal-party recognition is heuristic. Full manual review is mandatory before sharing.');}
- a.findings=makeFindings(detect(text),[],0,s.values);
+ a.findings=makeFindings(detect(text),[],0,s.values,s.textSpans);
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
@@ -78,7 +80,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  worker=await ocrWorker(lang,progress);
  for(let n=1;n<=count;n++){
  progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];
- if(pdf){const r=await render(pdf,n);c=r.c;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const v=r.viewport.transform;const point=(x:number,y:number)=>[v[0]*x+v[2]*y+v[4],v[1]*x+v[3]*y+v[5]];const rect=[...point(tr[4],tr[5]-.25*h),...point(tr[4]+Math.abs(t.width),tr[5]+h)];const x=Math.max(0,Math.min(rect[0],rect[2])),y=Math.max(0,Math.min(rect[1],rect[3]));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');tokens.push({text:t.str,start,end:start+t.str.length,box:{x,y,width:Math.min(c.width-x,Math.abs(rect[2]-rect[0])),height:Math.min(c.height-y,Math.abs(rect[3]-rect[1]))}});}
+ if(pdf){const r=await render(pdf,n);c=r.c;const tc=await r.page.getTextContent();for(const item of tc.items){if(!('str' in item))continue;const t=item as TextItem;const tr=t.transform;const h=Math.max(Math.hypot(tr[2],tr[3]),Math.abs(t.height));const start=text.length;text+=t.str+(t.hasEOL?'\n':' ');const box=pdfTextBoundingBox(tr,t.width,h,r.viewport.transform,c.width,c.height);if(box)tokens.push({text:t.str,start,end:start+t.str.length,box});}
  }else{const image=await createImageBitmap(new Blob([bytes]));c=canvas(image.width,image.height);c.getContext('2d')!.drawImage(image,0,0);image.close();}
  // Always OCR rendered pixels as well: mixed PDFs may have text and sensitive images.
  const o=await ocr(c,worker);
@@ -126,7 +128,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
   const reliableNative=tokens.filter(t=>t.text.trim()&&!/\uFFFD/.test(t.text)).map(t=>t.box);
   const reviewRows=findUnrecognizedInkLinesAcrossPasses(inkRows,ocrPasses.map(p=>p.tokens),reliableNative);
  if(reviewRows.length){
-   for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,ocr_confidence:o.confidence,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
+   for(const box of reviewRows)a.findings.push({id:crypto.randomUUID(),category:'UNREADABLE_TEXT_LINE_REVIEW',risk:'HIGH',detection_confidence:.35,preview:'Review full text line',reason:'Visible ink not reliably covered by OCR. This is not handwriting recognition; inspect the whole line manually.',page:n-1,boxes:[box]});
    a.warnings.push('Page '+n+': '+reviewRows.length+' ink-line region(s) may contain missed handwriting or printed text. Inspect each complete line.');
    s.ocrReviewRequired=true;
  }
@@ -163,7 +165,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  }
  }
  records.set(a.file_id,s);setTimeout(()=>forget(a.file_id),TTL);return a;
- }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
+ }catch(e){a.pages.forEach(p=>URL.revokeObjectURL(p.url));bytes.fill(0);s.values.clear();s.textSpans.clear();throw e;}finally{await worker?.terminate();await pdf?.loadingTask.destroy();}
 }
 export type Manual={page:number;box:Box};
 export async function redact(id:string,selected:string[],manual:Manual[],progress:(s:string)=>void=()=>{},purpose:SharingPurpose='public'):Promise<Output>{
@@ -207,7 +209,14 @@ export async function redact(id:string,selected:string[],manual:Manual[],progres
  checks.push({name:'Selected candidate localization',status:'incomplete',detail:'Some OCR candidates could not be mapped to pixel regions; manual redaction is required.'});}
  if(s.text!==undefined){
  if(manual.length)throw Error('Manual pixel regions apply only to images or PDFs.');
- let text=s.text;const spans=detect(text).filter(f=>values.includes(f.value)).sort((a,b)=>a.start-b.start);const merged:{start:number;end:number}[]=[];for(const f of spans){const prev=merged.at(-1);if(prev&&f.start<=prev.end)prev.end=Math.max(prev.end,f.end);else merged.push({start:f.start,end:f.end});}for(const f of merged.reverse())text=text.slice(0,f.start)+'[REDACTED]'+text.slice(f.end);
+ // Redact the exact selected occurrence, not every other copy with the same
+ // value. A missing or shifted span must never be silently ignored.
+ const selectedSpans=selected.map(findingId=>{
+  const span=s.textSpans.get(findingId);
+  if(!span||s.text!.slice(span.start,span.end)!==s.values.get(findingId))throw Error('Selected text finding no longer maps to its source; re-analyze before exporting.');
+  return span;
+ });
+ let text=redactSelectedSpans(s.text,selectedSpans);
  if(s.analysis.kind==='docx'){
   output=createTextOnlyDocx(text);mime='application/vnd.openxmlformats-officedocument.wordprocessingml.document';extension='docx';
   incomplete=true;
