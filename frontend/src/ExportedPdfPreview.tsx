@@ -16,7 +16,7 @@ export function ExportedPdfPreview({url}:{url:string}){
   setDocument(null);setPage(1);setRendered(false);setError('');
   const task=getDocument({url,useSystemFonts:true,stopAtErrors:true});
   task.promise.then(doc=>{
-   if(cancelled){void doc.destroy();return;}
+   if(cancelled)return;
    setDocument(doc);
   }).catch(err=>{if(!cancelled)setError('Could not reopen exported PDF: '+(err instanceof Error?err.message:'unsupported file'));});
   return()=>{cancelled=true;void task.destroy().catch(()=>{});};
@@ -48,7 +48,7 @@ export function ExportedPdfPreview({url}:{url:string}){
    <div>
     <button type="button" aria-label="Previous exported page" disabled={!document||page<=1} onClick={()=>setPage(p=>Math.max(1,p-1))}>Previous</button>
     <span>Page {page} / {document?.numPages??'…'}</span>
-    <button type="button" aria-label="Next exported page" disabled={!document||page>=document.numPages} onClick={()=>setPage(p=>Math.min(document.numPages,p+1))}>Next</button>
+    <button type="button" aria-label="Next exported page" disabled={!document||page>=document.numPages} onClick={()=>setPage(p=>Math.min(document?.numPages??1,p+1))}>Next</button>
    </div>
   </div>
   {error?<p role="alert" className="exported-preview-error">{error} Download the file and inspect it manually.</p>:null}
