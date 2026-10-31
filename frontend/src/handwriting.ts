@@ -97,7 +97,7 @@ export function findUnrecognizedInkLinesAcrossPasses(
  minimumWordConfidence=.65
 ):InkBox[]{
  const usable=[...nativePdfBoxes,...passes.flatMap(words=>words
-  .filter(word=>Number.isFinite(word.confidence)&&word.confidence!>=minimumWordConfidence&&word.text.trim().length>0)
+  .filter(word=>Number.isFinite(word.confidence)&&Number(word.confidence)>=minimumWordConfidence&&word.text.trim().length>0)
   .map(word=>word.box))];
  return findUnrecognizedInkLines(inkLines,usable);
 }
