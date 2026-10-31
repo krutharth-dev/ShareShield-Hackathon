@@ -40,7 +40,7 @@ export function priorityForCategory(input:string):number|null{
  if(c==='INDIAN_MOBILE'||c.startsWith('PHONE_')||c==='MOBILE_NUMBER')return 12;
  if(c==='EMAIL'||c==='EMAIL_ADDRESS')return 13;
  if(c==='PERSONAL_DETAILS_BLOCK'||c==='ADDRESS_REVIEW'||c==='KANNADA_ADDRESS_REVIEW'||c==='KANNADA_PARTY_ADDRESS_BLOCK_REVIEW'||c==='KANNADA_RESPONDENT_ADDRESS_BLOCK_REVIEW'||c==='POSTAL_CODE_REVIEW'||c.startsWith('RESIDENTIAL_ADDRESS'))return 14;
- if(c==='PERSON_NAME_REVIEW'||c==='ADDRESSEE_REVIEW'||c==='KANNADA_PARTY_IDENTITY_REVIEW'||c.startsWith('GUARDIAN_NAME'))return 15;
+ if(c==='PERSON_NAME_REVIEW'||c==='ADDRESSEE_REVIEW'||c==='KANNADA_PARTY_IDENTITY_REVIEW'||c==='KANNADA_PERSONAL_DETAIL_REVIEW'||c.startsWith('GUARDIAN_NAME'))return 15;
  if(c==='KANNADA_CASE_REFERENCE_REVIEW'||c==='LEGAL_CASE_REFERENCE'||c==='OTHER_IDENTIFIER')return 16;
  return null;
 }
@@ -95,6 +95,10 @@ export function inferDocumentType(findings:readonly RankedFinding[]):string{
  if(findings.some(f=>/^(BANK_|IFSC|UPI_)/.test(f.category)))return 'financial';
  if(findings.some(f=>/^(KANNADA_PARTY_|KANNADA_RESPONDENT_|KANNADA_CASE_REFERENCE_|LEGAL_CASE_REFERENCE)/.test(f.category)))return 'legal';
  if(findings.some(f=>/^(ACADEMIC_|STUDENT_)/.test(f.category)))return 'academic';return 'general';
+}
+/** Image ink not reliably read by OCR; keep separate from identified PII. */
+export function isUncertainOcrRegion(f:{category:string}):boolean{
+ return /^(UNREADABLE_TEXT_LINE_REVIEW|HANDWRITING_REVIEW)$/.test(f.category.toUpperCase());
 }
 export function requiresManualReview(f:{category:string;detection_confidence?:number}){
  return needsMandatoryReview(f.category)||f.category.endsWith('_REVIEW')||(f.detection_confidence!==undefined&&f.detection_confidence<.6);
