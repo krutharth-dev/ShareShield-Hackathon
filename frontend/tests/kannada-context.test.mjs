@@ -43,3 +43,19 @@ test('existing English mobile and date-of-birth recognition remain available',()
  assert.ok(hits.some(f=>f.category==='INDIAN_MOBILE'));
  assert.ok(hits.some(f=>f.category==='BANK_ACCOUNT_CANDIDATE'));
 });
+
+test('fictional academic demo labels have source-accurate offsets',()=>{
+ const pages=[
+  'Student Name: Fictional Student\nDate of Birth: 15 August 2005\nCourse: Engineering',
+  'Account Holder: Fictional Student\nBank Account Number (Synthetic): 111122223333\nKnown Allergy: Sample Substance\nMedical Insurance Policy Number (Synthetic): MEDTEST0001',
+  'Temporary Password (Synthetic): DEMO-ONLY-SECRET\nStudent Application ID: APPTEST2026\nವಿದ್ಯಾರ್ಥಿಯ ಹೆಸರು: ಮಾದರಿ ವಿದ್ಯಾರ್ಥಿ\nಪೋಷಕರ ಹೆಸರು: ಕಾಲ್ಪನಿಕ ಪೋಷಕ'
+ ];
+ const hits=pages.flatMap(page=>detect(page));
+ for(const category of ['PERSON_NAME_REVIEW','DATE_OF_BIRTH','BANK_ACCOUNT_CANDIDATE','ALLERGY','HEALTH_INSURANCE_ID','CREDENTIAL_OR_SECRET','STUDENT_OR_EMPLOYEE_ID','KANNADA_PERSONAL_DETAIL_REVIEW'])
+   assert.ok(hits.some(f=>f.category===category),'Missing '+category);
+ assert.ok(!hits.some(f=>f.value==='Engineering'));
+ for(const page of pages)for(const hit of detect(page))assert.equal(page.slice(hit.start,hit.end),hit.value);
+});
+test('academic dates without an explicit DOB label are not classified as birth dates',()=>{
+ assert.equal(detect('Exam held 17 July 2022\nMarks: 95').filter(f=>f.category==='DATE_OF_BIRTH').length,0);
+});

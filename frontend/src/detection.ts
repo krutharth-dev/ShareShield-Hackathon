@@ -10,10 +10,10 @@ export function detect(text:string):Candidate[]{
  ['RH_FACTOR',/\b(?:rh\s*(?:factor|type))\s*[:=]?\s*(positive|negative|[+−-])/gi,'MEDIUM',.96,'Explicit Rh-factor label',1],
  ['MEDICAL_RECORD_NUMBER',/\b(?:medical\s*record\s*(?:number|no\.?|id)|MRN|hospital\s*(?:registration|reg)\s*(?:number|no\.?|id))\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit medical-record identifier label',1],
  ['PATIENT_ID',/\bpatient\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.94,'Explicit patient identifier label',1],
- ['HEALTH_INSURANCE_ID',/\b(?:health\s*insurance|insurance\s*member)\s*(?:id|number|no\.?)\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.93,'Explicit health-insurance identifier label',1],
+  ['HEALTH_INSURANCE_ID',/\b(?:(?:medical|health)\s*insurance(?:\s*policy)?|insurance\s*member)\s*(?:id|number|no\.?)\s*(?:\(synthetic\))?\s*[:#=\-]?\s*([A-Z0-9-]{3,30})/gi,'HIGH',.93,'Explicit medical/health insurance identifier',1],
  ['MEDICAL_CONDITION',/(?:^|\n)\s*(?:diagnosis|diagnoses|medical\s*condition)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled diagnosis; semantic completeness is not guaranteed',1],
  ['MEDICATION',/(?:^|\n)\s*(?:medications?|prescription|prescribed\s*medications?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled medication',1],
- ['ALLERGY',/(?:^|\n)\s*(?:allergy|allergies)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled allergy',1],
+  ['ALLERGY',/(?:^|\n)\s*(?:(?:known|reported)\s+)?allerg(?:y|ies)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.92,'Labelled allergy',1],
  ['LAB_RESULT',/(?:^|\n)\s*(?:lab(?:oratory)?\s*results?)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled laboratory results',1],
  ['MEDICAL_HISTORY',/(?:^|\n)\s*(?:medical\s*history|emergency\s*medical\s*information|disability)\s*[:=]\s*([^\n]{2,120})/gim,'MEDIUM',.9,'Labelled medical history or disability information',1],
  ['ACADEMIC_RESULT',/\b(?:CGPA|GPA|marks|exam\s*result)\s*[:=]?\s*(\d{1,3}(?:\.\d{1,2})?\s*%?)/gi,'LOW',.95,'Labelled academic result',1],
@@ -27,13 +27,13 @@ export function detect(text:string):Candidate[]{
  ['INDIAN_MOBILE',/(?<![0-9०-९೦-೯])(?:\+91[ \t-]?)?[6-9६-९೬-೯][0-9०-९೦-೯]{9}(?![0-9०-९೦-೯])/gu,'MEDIUM',.91,'Indian mobile number pattern, including Kannada/Hindi digits'],
  ['IFSC',/\b[A-Z]{4}0[A-Z0-9]{6}\b/gi,'HIGH',.97,'IFSC structure'],
  ['UPI_ID',/\b[a-z0-9._-]{2,256}@[a-z][a-z0-9-]{1,63}(?![a-z0-9.-])/gi,'HIGH',.85,'Payment handle candidate'],
- ['BANK_ACCOUNT_CANDIDATE',/(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ(?:\s*(?:ಸಂಖ್ಯೆ|ನಂಬರ್))?)\s*[:#：=\-]?\s*([0-9०-९೦-೯]{9,18})(?![0-9०-९೦-೯])/gi,'HIGH',.88,'Explicit account label in English, Hindi or Kannada',1],
- ['CREDENTIAL_OR_SECRET',/\b(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)\s*[:=]\s*["']?([A-Za-z0-9_./+=!-]{4,})/gi,'CRITICAL',.97,'Explicit credential label',1],
+  ['BANK_ACCOUNT_CANDIDATE',/(?:bank\s+)?(?:account(?:\s+number|\s+no\.?)?|a\/c|खाता|ಖಾತೆ(?:\s*(?:ಸಂಖ್ಯೆ|ನಂಬರ್))?)(?:\s*\(synthetic\))?\s*[:#：=\-]?\s*([0-9०-९೦-೯]{9,18})(?![0-9०-९೦-೯])/gi,'HIGH',.88,'Explicit bank-account label in English, Hindi or Kannada; not arbitrary numbers',1],
+  ['CREDENTIAL_OR_SECRET',/\b(?:(?:temporary|temp)\s+)?(?:api[_-]?key|access[_-]?token|secret|password|passwd|client[_-]?secret)(?:\s*\(synthetic\))?\s*[:=]\s*["']?([A-Za-z0-9_./+=!-]{4,})/gi,'CRITICAL',.97,'Explicit credential or temporary-password label',1],
  ['DATE_OF_BIRTH',/(?:date of birth|dob|ಜನ್ಮ\s*ದಿನಾಂಕ|ಹುಟ್ಟಿದ\s*ದಿನಾಂಕ|जन्म तिथि)\s*[:：=\-]?\s*([0-9०-९೦-೯]{1,4}[/.\-][0-9०-९೦-೯]{1,2}[/.\-][0-9०-९೦-೯]{1,4})/gi,'CONTEXT_DEPENDENT',.85,'Explicit date-of-birth label; supports Indian scripts',1],
- ['STUDENT_OR_EMPLOYEE_ID',/\b(?:student\s*id|employee\s*id|USN|roll\s*(?:no|number))\s*[:#=-]?\s*([A-Z0-9-]{4,30})\b/gi,'HIGH',.85,'Explicit institutional identifier label',1],
+  ['STUDENT_OR_EMPLOYEE_ID',/(?:\b(?:student\s*(?:application\s*)?id|employee\s*id|USN|roll\s*(?:no|number))|ವಿದ್ಯಾರ್ಥಿ(?:ಯ)?\s*ಗುರುತಿನ\s*ಸಂಖ್ಯೆ)\s*[:#=-]?\s*([A-Z0-9-]{4,30})/gi,'HIGH',.85,'Explicit institutional identifier label in English or Kannada',1],
  ['AADHAAR_VIRTUAL_ID',/\b(?:VID|virtual\s+(?:identification\s+)?id)\s*[:#-]?\s*((?:\d[ -]?){15}\d)(?!\d)/gi,'HIGH',.97,'16-digit Aadhaar virtual identifier; redact separately from Aadhaar',1],
  ['ENROLMENT_NUMBER',/\b(?:enrolment|enrollment)\s*(?:no|number)\.?\s*[:#-]?\s*(\d{4}\s*\/\s*\d{5}\s*\/\s*\d{5})/gi,'HIGH',.93,'Aadhaar enrolment identifier',1],
- ['PERSON_NAME_REVIEW',/(?:^|\n)\s*(?:name|father(?:\x27s)?\s*name|mother(?:\x27s)?\s*name|[SDWC]\/O)\s*[:=-]?\s*([^\n]{4,65})/gim,'HIGH',.65,'Labelled person name / guardian name; review full line',1],
+  ['PERSON_NAME_REVIEW',/(?:^|\n)\s*(?:student\s*name|name|account\s*holder|father(?:\x27s)?\s*name|mother(?:\x27s)?\s*name|parent(?:\x27s)?\s*name|guardian(?:\x27s)?\s*name|[SDWC]\/O)\s*[:=-]?\s*([^\n]{4,65})/gim,'HIGH',.65,'Explicit person, student or account-holder name; contextual review required',1],
  ['ADDRESSEE_REVIEW',/(?:^|\n)\s*To\s*\n\s*([^\n]{4,65})/gim,'HIGH',.62,'Addressee line; review manually',1],
  ['ADDRESS_REVIEW',/(?:^|\n)\s*((?:No\.?\s*\d{1,5}\b|(?:\d+(?:st|nd|rd|th)?\s+)?(?:Main|Cross|Street|Road|Lane)\b|Near\b|Address\s*:)[^\n]{3,95})/gim,'HIGH',.67,'Address-like line; inspect neighboring lines',1],
  ['POSTAL_CODE_REVIEW',/\b([1-9]\d{5})\b/g,'MEDIUM',.55,'Indian PIN-shaped sequence; context review',1],
@@ -42,6 +42,14 @@ export function detect(text:string):Candidate[]{
  if(category==='POSTAL_CODE_REVIEW'&&!/(?:\bpin(?:\s*code)?|\bpostal\s*code|\bpostcode)\s*[:=-]?\s*$/i.test(text.slice(Math.max(0,start-40),start)))continue;
  if(category==='UPI_ID'&&found.some(f=>f.category==='EMAIL'&&f.start<=start&&f.end>=start+value.length))continue;found.push({category,value,start,end:start+value.length,risk,detection_confidence:confidence,reason});}
 
+
+
+ // Recognize labelled month-name birth dates without confusing general exam dates.
+ const longFormDOB=/(?:date\s*of\s*birth|dob)\s*[:：=\-]\s*((?:0?[1-9]|[12]\d|3[01])\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(?:19|20)\d{2})\b/giu;
+ for(const m of text.matchAll(longFormDOB)){
+  const value=m[1],start=m.index!+m[0].lastIndexOf(value);
+  found.push({category:'DATE_OF_BIRTH',value,start,end:start+value.length,risk:'CONTEXT_DEPENDENT',detection_confidence:.9,reason:'Explicitly labelled long-form date of birth'});
+ }
 
  // Kannada labels may separate a mobile number into groups. Keep original
  // Unicode offsets so recognized values still map to their source PDF boxes.
@@ -85,7 +93,7 @@ export function detect(text:string):Candidate[]{
  // addresses, and age. This is heuristic, not multilingual named-entity recognition.
  // Offsets must remain in original JS string units for PDF/OCR box mapping.
  const kaRole=/^\s*(?:ದೂರುದಾರ(?:ರು)?|ಫಿರ್ಯಾದಿ(?:ಯವರು|ದಾರರು)?|ಪಿರ್ಯಾದಿ|ಅರ್ಜಿದಾರ(?:ರು)?|ಅಪೀಲುದಾರ(?:ರು)?|ಅಪೀಲುದಾರರು|ಆರೋಪ(?:ಿ|ಿಗಳು|ದಾರರು|ದವರು)|ಆಪಾದನಾದಾರರು|ಪ್ರತಿವಾದಿ(?:ಗಳು|ಯವರು)?|ಪ್ರತ್ಯರ್ಥಿ(?:ಗಳು|ಯವರು)?|ರ[ೆಿ]?ಸ್?ಪಾಂಡೆಂಟ(?:ರು|್ಸ್|ು)?|ಉತ್ತರದಾರ(?:ರು)?|ಎದುರುದಾರ(?:ರು)?|ರಕ್ಷಣಾದಾರ(?:ರು)?|ಪ್ರತಿಸ್ಪರ್ಧಿ(?:ಗಳು)?|ವಾದಿ(?:ಗಳು)?|ಪಕ್ಷಕಾರ(?:ರು)?|ಸಾಕ್ಷಿ(?:ಗಳು)?)\s*[:：.\-]?\s*/u;
- const kaLabel=/(?:ಪೂರ್ಣ\s*)?(?:ಹೆಸರು|ತಂದೆ(?:ಯ)?\s*ಹೆಸರು|ತಾಯಿ(?:ಯ)?\s*ಹೆಸರು|ಪತಿ(?:ಯ)?\s*ಹೆಸರು|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ವಯಸ್ಸು|ಜನ್ಮ\s*ದಿನಾಂಕ|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಆಧಾರ್(?:\s*ಸಂಖ್ಯೆ)?|ಖಾತೆ(?:\s*ಸಂಖ್ಯೆ)?)\s*[:：=\-]\s*([^\r\n]{2,100})/gu;
+ const kaLabel=/(?:ಪೂರ್ಣ\s*)?(?:(?:ವಿದ್ಯಾರ್ಥಿಯ|ಪೋಷಕರ)\s*ಹೆಸರು|ವಿದ್ಯಾರ್ಥಿ\s*ಗುರುತಿನ\s*ಸಂಖ್ಯೆ|ಹೆಸರು|ತಂದೆ(?:ಯ)?\s*ಹೆಸರು|ತಾಯಿ(?:ಯ)?\s*ಹೆಸರು|ಪತಿ(?:ಯ)?\s*ಹೆಸರು|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ವಯಸ್ಸು|ಜನ್ಮ\s*ದಿನಾಂಕ|ದೂರವಾಣಿ(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬ\s*ೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಮೊಬೈಲ್(?:\s*ಸಂಖ್ಯೆ)?|ಆಧಾರ್(?:\s*ಸಂಖ್ಯೆ)?|ಖಾತೆ(?:\s*ಸಂಖ್ಯೆ)?)\s*[:：=\-]\s*([^\r\n]{2,100})/gu;
  const kaAddress=/^\s*(?:ಮನೆ\s*ನಂ\.?|ಗ್ರಾಮ|ಹೋಬಳಿ|ತಾಲ್ಲೂಕು|ತಾಲೂಕು|ಜಿಲ್ಲೆ|ಹಾಲಿ\s*ವಾಸ|ವಾಸಿ|ನಿವಾಸಿ|ವಿಳಾಸ|ವಾಸಸ್ಥಳ|ಅಂಚೆ|ರಸ್ತೆ|ಬೀದಿ|ನಗರ|ಪಿನ್\s*ಕೋಡ್)\s*[:：.\-]?\s*[^\r\n]{3,100}/u;
  const kaCase=/(?:ಪ್ರಕರಣ|ದಾವೆ|ಅಪೀಲು|ಕ್ರಿಮಿನಲ್|ಮೊಕದ್ದಮೆ|ನ್ಯಾಯಾಲಯ)[^\n]{0,38}?\b(\d{1,6}\s*\/\s*\d{4})\b/gu;
  const pushKa=(category:string,value:string,start:number,risk:Risk,confidence:number,reason:string)=>{

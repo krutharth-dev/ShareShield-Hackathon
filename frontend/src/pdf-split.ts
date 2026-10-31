@@ -1,6 +1,7 @@
 import {PDFDocument} from 'pdf-lib';
+import {MAX_PDF_PAGES} from './document-limits';
 /**
- * Split a PDF locally into independent <=5-page documents.
+ * Split a PDF locally into independent <=8-page documents.
  * Original is never uploaded; every segment must be reviewed separately.
  */
 export async function splitPdfLocally(file:File):Promise<File[]>{
@@ -12,19 +13,19 @@ export async function splitPdfLocally(file:File):Promise<File[]>{
  try{source=await PDFDocument.load(original,{ignoreEncryption:false});}
  catch{throw Error('Could not safely open this PDF. Password-protected or malformed documents are unsupported.')}
  const pages=source.getPageCount();
- if(pages<=5)throw Error('This PDF already fits within the five-page analysis limit.');
+ if(pages<=MAX_PDF_PAGES)throw Error(`This PDF already fits within the ${MAX_PDF_PAGES}-page analysis limit.`);
  if(pages>50)throw Error('For safety, split PDFs over 50 pages using a trusted offline PDF application.');
  const files:File[]=[];
  const base=file.name.replace(/\.pdf$/i,'');
- for(let i=0;i<pages;i+=5){
+ for(let i=0;i<pages;i+=MAX_PDF_PAGES){
   const part=await PDFDocument.create();
-  const subset=await part.copyPages(source,Array.from({length:Math.min(5,pages-i)},(_,j)=>i+j));
+  const subset=await part.copyPages(source,Array.from({length:Math.min(MAX_PDF_PAGES,pages-i)},(_,j)=>i+j));
   subset.forEach(p=>part.addPage(p));
   // Carry no document metadata into the segmentation output.
   part.setTitle('Review segment');part.setSubject('Local processing');
   const bytes=await part.save();
   if(bytes.length>8*1024*1024)throw Error('A segment exceeds the 8 MB limit; split this PDF offline.');
-  files.push(new File([bytes as BlobPart],base+'-part-'+(Math.floor(i/5)+1)+'.pdf',{type:'application/pdf'}));
+  files.push(new File([bytes as BlobPart],base+'-part-'+(Math.floor(i/MAX_PDF_PAGES)+1)+'.pdf',{type:'application/pdf'}));
  }
  return files;
 }

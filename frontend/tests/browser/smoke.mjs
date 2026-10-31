@@ -191,4 +191,43 @@ try{
  assert.equal(exportedText,'','Rasterized exported PDF must not retain searchable source text objects');
  await pdfTask.destroy();
  console.log('PASS browser PDF export blob is independently reopened without searchable text');
+
+ // Synthetic eight-page acceptance; the private scanned documents stay out of GitHub.
+ await page.getByRole('button',{name:/Clear workspace/}).click();
+ const eight=await PDFDocument.create();
+ for(let i=0;i<8;i++){
+  const p=eight.addPage([360,230]);
+  p.drawText('FICTIONAL ACADEMIC PAGE '+(i+1),{x:20,y:190,size:13,font});
+  p.drawText('Public subject: Computer Science',{x:20,y:150,size:12,font});
+  p.drawText('Email: fictional'+(i+1)+'@example.test',{x:20,y:110,size:11,font});
+ }
+ await page.locator('input[type="file"]').setInputFiles({
+  name:'synthetic-eight-page-academic.pdf',mimeType:'application/pdf',buffer:Buffer.from(await eight.save())
+ });
+ await page.getByLabel('Printed OCR language').selectOption('eng');
+ await page.getByRole('button',{name:/Analyze pending files/}).click();
+ await page.getByLabel('Preview page').locator('option').nth(7).waitFor({timeout:240000});
+ assert.equal(await page.getByLabel('Preview page').locator('option').count(),8,
+  'Eight source pages must be available in one workspace');
+ await page.getByLabel('Preview page').selectOption('7');
+ assert.ok(await page.locator('.preview-area img').count()>0);
+ await page.getByRole('button',{name:'Redact & verify export'}).click();
+ await page.locator('.report-heading a[download]').waitFor({timeout:240000});
+ const hrefEight=await page.locator('.report-heading a[download]').getAttribute('href');
+ const bytesEight=await page.evaluate(async href=>{
+  const file=await (await fetch(href)).blob();
+  return await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onerror=()=>reject(reader.error);
+   reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+   reader.readAsDataURL(file);
+  });
+ },hrefEight);
+ const eightTask=getDocument({data:new Uint8Array(Buffer.from(bytesEight,'base64')),useSystemFonts:true});
+ const exportedEight=await eightTask.promise;
+ assert.equal(exportedEight.numPages,8,'Actual downloaded PDF must retain all eight pages');
+ await eightTask.destroy();
+ assert.notEqual((await page.locator('.report-heading h2').textContent())?.trim(),'SCOPED CLEAR',
+  'No approved masks must never lead to a cleared result');
+ console.log('PASS eight-page PDF analysis and independently reopened downloaded output');
 }finally{await page.close();await browser.close();}

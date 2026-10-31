@@ -13,6 +13,7 @@ import {qrExportStatus,validateManualRegions} from './verification-policy';
 import {enhanceCanvas} from './preprocessing';
 import {redactSelectedSpans,type TextSpan} from './text-redaction';
 import {pdfTextBoundingBox} from './pdf-text-geometry';
+import {MAX_PDF_PAGES} from './document-limits';
 GlobalWorkerOptions.workerSrc=pdfWorker;
 export type Box={x:number;y:number;width:number;height:number};
 export type Finding={id:string;category:string;risk:Risk;detection_confidence:number;ocr_confidence?:number;preview:string;reason:string;page:number;boxes:Box[]};
@@ -76,7 +77,7 @@ export async function analyze(file:File,lang='eng',progress:(s:string)=>void=()=
  if(kind==='docx')a.warnings.push('DOCX MVP: only extractable Word text is reviewed. Export creates a fresh plain-text Word document without original images, comments, tracked changes, styling, hyperlinks, headers, footers or metadata. Complex formats must be reviewed manually.');
  else a.warnings.push('UTF-8 text only. CSV redaction preserves the text structure; spreadsheet formulas are not evaluated.');
  }else{
- let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count>5)throw Error('PDFs are limited to 5 pages in this workspace.');const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
+ let count=1;if(kind==='pdf'){pdf=await openPdf(bytes);count=pdf.numPages;if(count>MAX_PDF_PAGES)throw Error(`PDFs are limited to ${MAX_PDF_PAGES} pages in this workspace.`);const meta=await pdf.getMetadata();if(meta.info&&Object.values(meta.info).some(v=>typeof v==='string'&&detect(v).length))a.warnings.push('Metadata contains candidate sensitive content. Export will discard source metadata.');if(await pdf.getAttachments())a.warnings.push('Embedded attachments are excluded from the exported file.');}
  worker=await ocrWorker(lang,progress);
  for(let n=1;n<=count;n++){
  progress(`Reading page ${n} of ${count}`);let c:HTMLCanvasElement;let text='',tokens:Token[]=[];
