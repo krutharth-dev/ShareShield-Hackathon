@@ -1,6 +1,10 @@
-# ShareShield — integrated frontend (30 October 2026)
+# ShareShield Nexus — frontend evaluation candidate
 
-## Current presentation/demo state
+See [Nexus evaluation release](../docs/NEXUS_EVALUATION.md) for the current separate Worker target and release gates. The historical information below describes the October hackathon deployment; do not use it as the new deployment target.
+
+## Historical integrated frontend (30 October 2026)
+
+## October presentation/demo state
 
 - **GitHub integration branch:** `integration/complete-shareshield` (PR #4). The default `main` branch does **not** contain the integrated application yet. Do not deploy `main` or merge unfinished PRs just to refresh the demo.
 - **Cloudflare Worker:** `shareshield-hackathon` using Workers Static Assets. Cloudflare reported production deployment `123d6102-8ac4-4a0b-90ac-c436ab37238c` created at **2026-10-30 11:41 UTC**. Deployed assets cannot be judged solely by a green CI result; complete browser acceptance tests before demonstrating.

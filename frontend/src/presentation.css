@@ -127,3 +127,19 @@ body{background:radial-gradient(ellipse 60% 30% at 80% 0%,rgba(33,172,149,.095),
 @media(max-width:600px){.demo-stage:before{inset:8px 14px;border-radius:17px}.demo-stage{padding:32px 12px;margin-bottom:15px}.demo-stage-head{padding:15px 15px 21px}.demo-stage-grid{padding:0 15px;grid-template-columns:1fr}.demo-stage-grid article:last-child{grid-column:auto}.demo-stage-grid article{padding:20px}.demo-stage-symbol{margin:18px 0}.demo-stage-actions{flex-direction:column;align-items:start;padding:22px 15px 0}.judge-demo{padding:17px;margin-bottom:15px;border-radius:12px}.judge-demo h2{font-size:19px}.judge-steps{margin:17px 0}.review-readiness{margin:10px;padding:15px}.readiness-stats{gap:6px}.readiness-stats>div{padding:10px 8px}.readiness-stats b{font-size:20px}.readiness-stats span{font-size:8px}.workspace-controls{padding:12px}.app-header{gap:8px}.app-header .logo small{display:none}.app-header-actions .demo-tour-toggle{padding:7px 8px;font-size:9px}.app-header-actions>button{padding:7px 8px;min-height:32px}.app-header .logo{font-size:15px}.app-header .logo>span{width:31px;height:31px}.priority-global-button{min-height:32px}.preview-controls{flex-wrap:wrap}}
 @media(max-width:420px){.app-header-actions{gap:5px}.app-header-actions>button{font-size:8px!important;padding:6px!important}.app-header .logo{font-size:14px}.app-header .logo>span{width:29px;height:29px}.readiness-stats{flex-direction:column}.readiness-stats>div{display:flex;align-items:center;justify-content:space-between;gap:14px}.readiness-stats span{max-width:160px;text-align:right}.hero-actions{gap:14px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.feature-grid article:hover,.use-grid article:hover,.btn:hover{transform:none}}
+
+/* Longer product name must not crowd the workspace navigation on phones. */
+@media (max-width: 520px) {
+  .app-header { height: auto; min-height: 65px; padding: 8px 12px; flex-wrap: wrap; }
+  .app-header .logo { flex: 0 0 auto; white-space: nowrap; }
+  .app-header-actions { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .site-header .logo { font-size: 17px; white-space: nowrap; gap: 6px; }
+  .site-header .logo > span { flex-shrink: 0; width: 32px; height: 32px; }
+}
+@media (max-width: 520px) {
+  .local-status small { display: block; font-size: 11px; margin: 4px 0 0; padding: 0; }
+  .local-status small br { display: initial; }
+  .demo-notice { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 10px; }
+  .demo-notice p { font-size: 12px; line-height: 1.6; }
+  .demo-notice button { grid-column: 2; justify-self: start; margin: 4px 0 0; padding: 7px 0; font-size: 12px; }
+}
