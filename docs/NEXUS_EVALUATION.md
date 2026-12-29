@@ -48,3 +48,9 @@ Then verify `/health`, `/app`, synthetic file detection/redaction and exported-f
 - Production npm audit reported no known vulnerable packages at test time; this is not a comprehensive security audit.
 - Production build emits a pre-existing large-chunk warning. No deployment or Cloudflare account was created.
 - Outstanding: complete independently inspected format/language and network/privacy acceptance, Kannada OCR benchmark, contributor permissions, name clearance, and account selection. Public evaluation release is not yet approved.
+
+## CI stabilization follow-up — 29 December 2026
+
+GitHub's `ubuntu-latest` resolved to Ubuntu 26.04, unsupported by Playwright 1.56.1. Both pull-request and push browser workflows stopped before the acceptance test. The browser job now pins Ubuntu 24.04, installs the exact lockfile including Playwright, and fails explicitly if the local preview cannot start. Browser assertions and downloaded-file inspection remain mandatory.
+
+A non-forced npm audit fix updated Vite to 6.4.6, Wrangler to 4.177.0, Miniflare, semver and ws in the lockfile. A fresh `npm ci` followed by all 67 frontend and 33 backend tests, typecheck, production build, browser smoke and both Worker dry runs succeeded locally. Full npm audit reported 0 known vulnerabilities. Face model network access remains unverified, and the existing large-chunk warning persists. Cloudflare deployment remains deferred.
