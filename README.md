@@ -13,7 +13,7 @@
 ---
 
 > [!IMPORTANT]
-> **Hackathon workstream opened 30 October 2026.** This repository currently contains **documentation only**, not a deployed application. The diagrams, feature matrix, test strategy, pitch and schedule describe the **proposed Tech Shodha build**; they are not proof that features, benchmarks or deployment have been completed. ShareShield as a broader project was explored before this separate hackathon workstream.
+> **ShareShield Nexus — evaluation candidate (29 December 2026).** This branch builds on the integrated hackathon application, not the separate academic mini-project. The historical proposal below describes the original design and must not be interpreted as current feature coverage or verified results. See [Nexus evaluation release](docs/NEXUS_EVALUATION.md) for actual supported formats, limitations, release checks and the isolated deployment plan.
 
 ## Project at a glance
 

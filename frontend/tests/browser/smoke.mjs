@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {readFile,writeFile} from 'node:fs/promises';
-const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const browser=await chromium.launch({headless:true,args:['--no-sandbox'],...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{})});
 const page=await browser.newPage({acceptDownloads:true});
 page.on('dialog',d=>d.accept());
 page.on('pageerror',error=>console.error('Browser page error:',error.message));
@@ -9,6 +9,7 @@ page.on('requestfailed',req=>console.error('Browser request failed:',req.url(),r
 try{
  const root=new URL('/',process.env.TEST_URL??'http://127.0.0.1:4174/app').toString();
  await page.goto(root,{waitUntil:'networkidle'});
+ assert.match(await page.title(),/ShareShield Nexus/,'Nexus branding must appear in the document title');
  assert.equal(await page.getByRole('heading',{name:/A real workflow/}).count(),1,'Presentation page must describe the live demonstration');
  await page.getByRole('link',{name:'Launch guided demo'}).click();
  await page.getByRole('region',{name:'Guided demonstration'}).waitFor({state:'visible',timeout:20000});
@@ -77,11 +78,11 @@ try{
  const unsafe=(await page.locator('.report-heading h2').textContent())?.trim()??'';
  assert.notEqual(unsafe,'SCOPED CLEAR','Export with zero approved redactions must not be safe');
  console.log('PASS browser zero-selection cannot clear');
- await page.getByRole('button',{name:'AI GUIDE',exact:true}).click();
- assert.ok((await page.getByRole('dialog',{name:'AI Guide'}).textContent()).includes('rule-based'));
+ await page.getByRole('button',{name:'REVIEW GUIDE',exact:true}).click();
+ assert.ok((await page.getByRole('dialog',{name:'Review Guide'}).textContent()).includes('rule-based'));
  await page.getByRole('button',{name:'medical',exact:true}).click();
  assert.ok((await page.locator('.guide-answer').textContent()).includes('Grade: A+'));
- await page.getByRole('button',{name:'Close AI Guide'}).click();
+ await page.getByRole('button',{name:'Close Review Guide'}).click();
  await page.setViewportSize({width:390,height:844});
  await page.getByRole('button',{name:'Open Priorities anywhere'}).click();
  assert.equal(await page.getByRole('dialog').count(),1);
